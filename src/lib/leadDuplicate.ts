@@ -66,3 +66,41 @@ export const getLeadDuplicateMetadata = (additionalData: unknown): LeadDuplicate
 
 export const isLeadDuplicateRecord = (additionalData: unknown): boolean =>
   getLeadDuplicateMetadata(additionalData).isDuplicateRecord;
+
+/**
+ * Chave de telefone usada para detectar repetição: DDD + últimos 8 dígitos.
+ * Ignora o código do país (55) e o nono dígito, então "(92) 99320-8798", "+55 92 9320-8798" e
+ * "5592993208798" têm a mesma chave. Espelha a regra de reserva de telefone do servidor.
+ */
+export const phoneMatchKey = (raw: unknown): string | null => {
+  if (typeof raw !== "string") return null;
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("55") && digits.length >= 12) digits = digits.slice(2);
+  if (digits.length < 10) return null;
+  return digits.slice(0, 2) + digits.slice(-8);
+};
+
+/**
+ * IDs dos leads repetidos entre os carregados: quando há mais de um lead com a mesma chave de
+ * telefone, todos exceto o mais antigo (o original) são marcados. O original nunca é marcado.
+ */
+export const findRepeatedPhoneLeadIds = (
+  leads: ReadonlyArray<{ id: string; telefone_lead: string | null; created_at: string | null }>,
+): Set<string> => {
+  const groups = new Map<string, Array<{ id: string; created: number }>>();
+  for (const lead of leads) {
+    const key = phoneMatchKey(lead.telefone_lead);
+    if (!key) continue;
+    const created = lead.created_at ? new Date(lead.created_at).getTime() : Number.POSITIVE_INFINITY;
+    const group = groups.get(key) ?? [];
+    group.push({ id: lead.id, created });
+    groups.set(key, group);
+  }
+  const repeated = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
+    for (const item of group.slice(1)) repeated.add(item.id);
+  }
+  return repeated;
+};

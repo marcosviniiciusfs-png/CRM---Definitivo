@@ -45,7 +45,7 @@ import { ptBR } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
 import { useToggleNoShow } from "@/hooks/useToggleNoShow";
 import type { StatusReuniao } from "@/types/chat";
-import { isLeadDuplicateRecord } from "@/lib/leadDuplicate";
+import { findRepeatedPhoneLeadIds, isLeadDuplicateRecord } from "@/lib/leadDuplicate";
 import { isDemoRoute } from "@/lib/demoMode";
 import { parseMeetingSchedule, toMeetingScheduleLocalISOString } from "@/lib/meetingSchedule";
 import {
@@ -1378,15 +1378,21 @@ const Pipeline = () => {
     return counts;
   }, [attentionMap]);
 
-  // Marcar somente o novo registro identificado explicitamente como duplicado.
-  // Não inferir por telefone/e-mail: isso também marcaria o lead original.
+  // Lead repetido: o sistema reaproveita o lead existente (mesma regra de telefone/e-mail) e conta
+  // cada nova entrada em duplicate_attempts_count. Marca o lead que recebeu a repetição.
+  // Também marca leads que já estão no sistema com o mesmo telefone (mesma regra do servidor).
   const duplicateLeadIds = useMemo(() => {
+    const repeatedPhone = findRepeatedPhoneLeadIds(leads);
     return new Set(
       filteredLeads
-        .filter((lead) => isLeadDuplicateRecord(lead.additional_data))
+        .filter((lead) =>
+          (lead.duplicate_attempts_count ?? 0) > 0 ||
+          isLeadDuplicateRecord(lead.additional_data) ||
+          repeatedPhone.has(lead.id),
+        )
         .map((lead) => lead.id),
     );
-  }, [filteredLeads]);
+  }, [leads, filteredLeads]);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     pauseRealtimeRef.current = true;
@@ -2321,7 +2327,7 @@ const Pipeline = () => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1.5">
                           <span className="font-medium text-sm truncate">{lead.nome_lead || 'Sem nome'}</span>
-                          {isLeadDuplicateRecord(lead.additional_data) && (
+                          {duplicateLeadIds.has(lead.id) && (
                             <span
                               className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[9px] font-medium text-amber-700 flex-shrink-0"
                               title="Novo registro criado para um lead que já existia no CRM"
@@ -2500,7 +2506,7 @@ const Pipeline = () => {
                       />
                       <div className="w-[200px] min-w-0 flex items-center gap-1.5 pr-2">
                         <span className="font-medium truncate text-foreground">{lead.nome_lead || "Sem nome"}</span>
-                        {isLeadDuplicateRecord(lead.additional_data) && (
+                        {duplicateLeadIds.has(lead.id) && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[9px] font-medium text-amber-700 flex-shrink-0"
                             title="Novo registro criado para um lead que já existia no CRM"

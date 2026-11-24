@@ -232,7 +232,7 @@ const LeadCardView: React.FC<LeadCardViewProps> = ({
             isFreshLead && !dragging
               ? "border-info/60"
               : (isMarkedDuplicate || isDuplicate) && !dragging
-              ? "border-warning/40 hover:border-warning/70"
+              ? "border-amber-400 hover:border-amber-500"
               : "border-border hover:border-border-strong hover:shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
           )}
         >

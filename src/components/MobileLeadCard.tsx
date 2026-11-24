@@ -89,7 +89,7 @@ export function MobileLeadCard({
     <Card
       className={cn(
         'cursor-pointer select-none rounded-lg border p-3.5 shadow-none transition-colors active:bg-accent/40',
-        (isMarkedDuplicate || isDuplicate) && 'border-warning/40'
+        (isMarkedDuplicate || isDuplicate) && 'border-amber-400'
       )}
       onClick={onViewDetails}
     >
