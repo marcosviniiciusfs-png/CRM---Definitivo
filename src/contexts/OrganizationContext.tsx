@@ -343,9 +343,11 @@ const calculatePermissions = (
     canDeleteTasks: false,
     canViewAssignedLeads: true, // Members can at least see their assigned leads
     canViewTeamLeads: false,
-    canCreateLeads: false,
+    // Criar lead é padrão para colaborador (o lead nasce com ele como responsável).
+    // Para ver o botão, ele precisa do funil; continua vendo só os próprios leads.
+    canCreateLeads: true,
     canEditLeads: false,
-    canViewPipeline: false,
+    canViewPipeline: true,
     canMoveLeadsPipeline: false,
     canViewChat: false,
     canSendMessages: false,
