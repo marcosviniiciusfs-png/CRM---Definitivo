@@ -321,7 +321,14 @@ export default function AdminDashboard() {
         headers: { 'x-admin-token': token || '' },
         body: { name: newUserName, email: newUserEmail, password: newUserPassword },
       });
-      if (error) throw error;
+      if (error) {
+        // A função devolve { error } no corpo; o supabase-js só expõe "non-2xx status code".
+        let detalhe: string | undefined;
+        try {
+          detalhe = (await (error as any).context?.json())?.error;
+        } catch { /* corpo não é JSON */ }
+        throw new Error(detalhe || error.message);
+      }
       if (data?.error) throw new Error(data.error);
 
       toast.success(`Conta criada com sucesso para ${newUserEmail}`);

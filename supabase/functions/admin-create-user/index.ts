@@ -54,19 +54,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Check if email already exists
-    const { data: existingUsers } = await adminClient.auth.admin.listUsers();
-    const emailExists = (existingUsers?.users || []).some(
-      (u) => u.email?.toLowerCase() === email.toLowerCase()
-    );
-    if (emailExists) {
-      return new Response(JSON.stringify({ error: "Este email já está cadastrado" }), {
-        status: 409,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Create auth user (email auto-confirmed)
+    // Create auth user (email auto-confirmed).
+    // Email duplicado é detectado pelo próprio Auth: listUsers() só devolve a 1ª página (50 contas).
     const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
       email,
       password,
@@ -75,8 +64,12 @@ Deno.serve(async (req: Request) => {
     });
 
     if (authError) {
-      return new Response(JSON.stringify({ error: authError.message }), {
-        status: 400,
+      const msg = authError.message || "";
+      const duplicado = authError.code === "email_exists" || /already (been )?registered|already exists/i.test(msg);
+      return new Response(JSON.stringify({
+        error: duplicado ? `O email ${email} já tem conta no CRM. Use outro email ou redefina a senha da conta existente.` : msg,
+      }), {
+        status: duplicado ? 409 : 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
