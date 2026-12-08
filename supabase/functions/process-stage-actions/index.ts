@@ -10,6 +10,7 @@ import { isInternalServiceRoleRequest } from "../_shared/organization-auth.ts";
 import {
   findFirstTaskColumnId,
   findOrganizationOwnerId,
+  resolveFixedInstanceName,
   resolveLeadInstanceName,
 } from "../_shared/lead-outbound.ts";
 import {
@@ -58,9 +59,17 @@ async function sendMessage(supabase: Supabase, run: StageActionRun, lead: StageA
   const message = renderMessageTemplate(String(run.stage_config?.message_template ?? ""), lead);
   if (!message) return { status: "skipped", error: SKIP_REASON_TEXT.missing_config };
 
-  const instanceName = await resolveLeadInstanceName(supabase, lead);
-  if (!instanceName) {
-    return { status: "failed", error: "Nenhum canal de WhatsApp conectado na organização." };
+  const fixedInstanceId = String(run.stage_config?.whatsapp_instance_id ?? "").trim();
+  let instanceName: string | null;
+  if (fixedInstanceId) {
+    const fixed = await resolveFixedInstanceName(supabase, lead.organization_id, fixedInstanceId);
+    if (!fixed.instanceName) return { status: "failed", error: fixed.error ?? "Canal da etapa indisponível." };
+    instanceName = fixed.instanceName;
+  } else {
+    instanceName = await resolveLeadInstanceName(supabase, lead);
+    if (!instanceName) {
+      return { status: "failed", error: "Nenhum canal de WhatsApp conectado na organização." };
+    }
   }
 
   const { data, error } = await supabase.functions.invoke("send-whatsapp-message", {
@@ -72,7 +81,16 @@ async function sendMessage(supabase: Supabase, run: StageActionRun, lead: StageA
     },
   });
   if (error || data?.success === false) {
-    return { status: "failed", error: `Envio recusado: ${error?.message ?? data?.error ?? "sem detalhe"}` };
+    // O erro da Evolution vem como objeto; sem stringify o registro fica "[object Object]".
+    let detail: unknown = data?.error;
+    if (!detail && error) {
+      try {
+        detail = (await (error as { context?: Response }).context?.json())?.error;
+      } catch { /* corpo não é JSON */ }
+      detail = detail || error.message;
+    }
+    const detailText = typeof detail === "string" ? detail : JSON.stringify(detail ?? "sem detalhe");
+    return { status: "failed", error: `Envio recusado: ${detailText.slice(0, 500)}` };
   }
   return { status: "done", result: { instance_name: instanceName } };
 }

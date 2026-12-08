@@ -82,6 +82,17 @@ export const AddLeadModal = ({ open, onClose, onSuccess }: AddLeadModalProps) =>
     return (digits.startsWith("00") ? digits.slice(2) : digits).slice(0, 15);
   };
 
+  // "11 98680-0058" digitado sem o 55 virava +11986800058 e o WhatsApp não acha o número.
+  // Mesma regra de addBrazilCountryCode (supabase/functions/_shared/evolution-config.ts).
+  const withBrazilCountryCode = (value: string) => {
+    const digits = normalizeInternationalPhoneDigits(value);
+    if (digits.length !== 10 && digits.length !== 11) return value;
+    const ddd = /^[1-9][1-9]/;
+    const celular = digits.length === 11 && ddd.test(digits) && digits[2] === "9";
+    const fixo = digits.length === 10 && ddd.test(digits) && /[2-5]/.test(digits[2]);
+    return celular || fixo ? `55${digits}` : value;
+  };
+
   const formatPhoneNumber = (value: string) => {
     const numbers = normalizeInternationalPhoneDigits(value);
 
@@ -266,7 +277,7 @@ export const AddLeadModal = ({ open, onClose, onSuccess }: AddLeadModalProps) =>
 
       const insertData: any = {
         nome_lead: nome.trim(),
-        telefone_lead: telefone.trim(),
+        telefone_lead: formatPhoneNumber(withBrazilCountryCode(telefone.trim())),
         email: email.trim() || null,
         empresa: empresa.trim() || null,
         additional_data: {

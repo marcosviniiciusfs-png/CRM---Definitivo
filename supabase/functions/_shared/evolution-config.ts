@@ -95,11 +95,26 @@ export async function getLiveInstanceState(instanceName: string): Promise<string
  * Remove todos os caracteres não numéricos e adiciona @s.whatsapp.net
  */
 export function formatPhoneToJid(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
+  let digits = phone.replace(/\D/g, '');
   if (!digits || digits.length < 8) {
     throw new Error(`Número de telefone inválido: "${phone}"`);
   }
+  if (!phone.includes('@')) digits = addBrazilCountryCode(digits);
   return `${digits}@s.whatsapp.net`;
+}
+
+/**
+ * Lead cadastrado à mão como "11 98680-0058" fica salvo como +11986800058, sem o 55.
+ * Número de 11 dígitos no formato DDD + 9 + 8 dígitos (celular) ou de 10 dígitos
+ * no formato DDD + fixo (2 a 5) recebe o 55. Números de outro tamanho ou formato ficam como estão.
+ */
+export function addBrazilCountryCode(digits: string): string {
+  // Com 55 o número tem 12 ou 13 dígitos; com 10 ou 11 o "55" é o DDD do RS.
+  if (digits.length !== 10 && digits.length !== 11) return digits;
+  const ddd = /^[1-9][1-9]/;
+  if (digits.length === 11 && ddd.test(digits) && digits[2] === '9') return `55${digits}`;
+  if (digits.length === 10 && ddd.test(digits) && /[2-5]/.test(digits[2])) return `55${digits}`;
+  return digits;
 }
 
 /**

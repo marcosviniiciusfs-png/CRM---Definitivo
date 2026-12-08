@@ -14,6 +14,33 @@ export function isDoneColumnTitle(title: string | null | undefined): boolean {
   return /^conclu/i.test(String(title ?? "").trim());
 }
 
+/**
+ * Canal escolhido na etapa (stage_config.whatsapp_instance_id).
+ * Retorna o nome da instância, ou um erro quando o canal não é da organização ou está desconectado.
+ * Não troca de canal sozinho: a mensagem não pode sair de um número que o cliente não escolheu.
+ */
+export async function resolveFixedInstanceName(
+  supabase: Supabase,
+  organizationId: string | null,
+  instanceId: string,
+): Promise<{ instanceName: string | null; error: string | null }> {
+  const { data } = await supabase
+    .from("whatsapp_instances")
+    .select("instance_name, status, organization_id, channel_name")
+    .eq("id", instanceId)
+    .maybeSingle();
+  if (!data || data.organization_id !== organizationId) {
+    return { instanceName: null, error: "O canal escolhido na etapa não existe mais nesta organização." };
+  }
+  if (data.status !== CONNECTED) {
+    return {
+      instanceName: null,
+      error: `O canal "${data.channel_name || data.instance_name}" escolhido na etapa está desconectado.`,
+    };
+  }
+  return { instanceName: data.instance_name, error: null };
+}
+
 /** Canal do lead, se conectado e da mesma organização; senão o primeiro canal conectado da organização. */
 export async function resolveLeadInstanceName(
   supabase: Supabase,

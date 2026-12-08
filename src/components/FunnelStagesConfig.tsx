@@ -37,6 +37,7 @@ import { StageAutomationConfig } from "./StageAutomationConfig";
 import { useOrganizationSegment } from "@/hooks/useOrganizationSegment";
 import { applyConsortiumTemplate, consortiumTemplatePreview } from "@/lib/consortiumFunnelTemplate";
 import { useQueryClient } from "@tanstack/react-query";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import {
   MEETING_EVENTS,
   MEETING_EVENT_INFO,
@@ -163,6 +164,25 @@ export const FunnelStagesConfig = ({ funnelId }: FunnelStagesConfigProps) => {
   const [defaultValue, setDefaultValue] = useState("");
   const [maxDays, setMaxDays] = useState("");
   const [requiredFields, setRequiredFields] = useState("");
+  const { organizationId } = useOrganization();
+  const [channels, setChannels] = useState<{ id: string; label: string; connected: boolean }[]>([]);
+
+  // Canais da organização para a etapa "Enviar mensagem" escolher o número de envio.
+  useEffect(() => {
+    if (!organizationId || stageType !== "send_message") return;
+    supabase
+      .from("whatsapp_instances")
+      .select("id, instance_name, channel_name, phone_number, status")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: true })
+      .then(({ data }) => {
+        setChannels((data || []).map((c) => ({
+          id: c.id,
+          label: [c.channel_name || c.instance_name, c.phone_number].filter(Boolean).join(" · "),
+          connected: c.status === "CONNECTED",
+        })));
+      });
+  }, [organizationId, stageType]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -694,6 +714,31 @@ export const FunnelStagesConfig = ({ funnelId }: FunnelStagesConfigProps) => {
               />
               <p className="text-xs text-muted-foreground">
                 Use {"{{nome}}"} para incluir o nome do lead
+              </p>
+              <Label className="pt-2 block">Enviar pelo canal</Label>
+              <Select
+                value={stageConfig.whatsapp_instance_id || "auto"}
+                onValueChange={(value) => {
+                  const next = { ...stageConfig };
+                  if (value === "auto") delete next.whatsapp_instance_id;
+                  else next.whatsapp_instance_id = value;
+                  setStageConfig(next);
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Canal do lead (ou o primeiro conectado)</SelectItem>
+                  {channels.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.connected ? c.label : `${c.label} (desconectado)`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Com um canal escolhido, a mensagem sai só por ele. Se ele estiver desconectado, a mensagem não é enviada.
               </p>
             </div>
           )}
