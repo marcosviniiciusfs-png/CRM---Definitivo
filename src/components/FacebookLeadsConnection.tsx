@@ -236,8 +236,8 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
               <span>
                 <strong>Reconexão necessária.</strong>{' '}
                 {isSystemUser
-                  ? 'O Facebook recusou o token de usuário de sistema. Gere um novo token na BM e clique em "Trocar token".'
-                  : 'O acesso ao Facebook expirou. Desconecte e conecte de novo para restaurar o acesso.'}
+                  ? 'O Facebook recusou o token de usuário de sistema. Gere um novo token na BM e cole abaixo.'
+                  : 'O acesso ao Facebook expirou. Escolha abaixo como conectar de novo.'}
               </span>
             </AlertDescription>
           </Alert>
@@ -303,30 +303,62 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
                 ) : 'Gerenciar formulários'}
               </Button>
             )}
-            {isConnected && isSystemUser && (
+            {isConnected && isSystemUser && !needsReconnect && (
               <Button variant="outline" onClick={() => setShowSystemUserDialog(true)} className="gap-2">
                 <KeyRound className="h-4 w-4" />
                 Trocar token
               </Button>
             )}
-            {isConnected ? (
+            {isConnected && (
               <Button variant="destructive" onClick={onDisconnect}>
                 Desconectar
               </Button>
-            ) : (
-              <>
-                <Button variant="outline" onClick={() => setShowSystemUserDialog(true)} className="gap-2">
-                  <KeyRound className="h-4 w-4" />
-                  Usar token
-                </Button>
-                <Button onClick={handleConnect} disabled={loading} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
-                  <Facebook className="h-4 w-4" />
-                  {loading ? 'Conectando…' : 'Conectar Facebook'}
-                </Button>
-              </>
             )}
           </div>
         </div>
+
+        {/* Escolha da forma de conexão */}
+        {(!isConnected || needsReconnect) && (
+          <div className="space-y-2">
+            <p className="font-medium text-sm">
+              {needsReconnect ? 'Como reconectar' : 'Como conectar'}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col justify-between gap-3 p-4 border rounded-lg">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Facebook className="h-4 w-4 text-blue-600" />
+                    <p className="font-medium text-sm">Perfil do Facebook</p>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1.5">
+                    Entre com a conta pessoal de quem administra a página. O acesso vale 60 dias e para se essa pessoa
+                    perder o acesso à página.
+                  </p>
+                </div>
+                <Button onClick={handleConnect} disabled={loading} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
+                  <Facebook className="h-4 w-4" />
+                  {loading ? 'Conectando…' : 'Entrar com Facebook'}
+                </Button>
+              </div>
+              <div className="flex flex-col justify-between gap-3 p-4 border rounded-lg">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-foreground" />
+                    <p className="font-medium text-sm">Usuário de sistema da BM</p>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1.5">
+                    Cole um token gerado no Gerenciador de Negócios. Não depende da conta de nenhuma pessoa e pode ser
+                    gerado sem prazo de validade.
+                  </p>
+                </div>
+                <Button variant="outline" onClick={() => setShowSystemUserDialog(true)} className="gap-2">
+                  <KeyRound className="h-4 w-4" />
+                  Colar token
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Seção de Contas de Anúncios */}
         {isConnected && !needsReconnect && activeIntegration && (
@@ -396,10 +428,6 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
               <li>Vários formulários podem receber leads ao mesmo tempo.</li>
               <li>Cada lead chega com a fonte "Facebook Leads".</li>
             </ul>
-            <p>
-              Para não depender da conta pessoal de ninguém, use <strong>Usar token</strong> e cole um token de
-              usuário de sistema da BM. Esse token pode ser gerado sem prazo de validade.
-            </p>
           </div>
         )}
 
