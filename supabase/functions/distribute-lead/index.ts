@@ -293,7 +293,8 @@ serve(async (req) => {
               .eq('source_type', sourceType)
               .eq('funnel_id', leadFunnelId)
               .eq('is_active', true)
-              .maybeSingle()
+              .order('created_at', { ascending: true })
+              .limit(2)
           : Promise.resolve({ data: null }),
 
         // Consider destination funnels before generic roulettes. New leads
@@ -327,7 +328,8 @@ serve(async (req) => {
           .eq('source_type', sourceType)
           .is('funnel_id', null)
           .eq('is_active', true)
-          .maybeSingle(),
+          .order('created_at', { ascending: true })
+          .limit(2),
 
         // P5: source "all" + funil específico
         leadFunnelId
@@ -338,7 +340,8 @@ serve(async (req) => {
               .eq('source_type', 'all')
               .eq('funnel_id', leadFunnelId)
               .eq('is_active', true)
-              .maybeSingle()
+              .order('created_at', { ascending: true })
+              .limit(2)
           : Promise.resolve({ data: null }),
 
         // P6: source "all" sem funil (roleta genérica)
@@ -349,7 +352,8 @@ serve(async (req) => {
           .eq('source_type', 'all')
           .is('funnel_id', null)
           .eq('is_active', true)
-          .maybeSingle(),
+          .order('created_at', { ascending: true })
+          .limit(2),
       ]);
 
       const genericLabels = [
@@ -363,11 +367,23 @@ serve(async (req) => {
 
       for (let i = 0; i < genericCandidates.length; i++) {
         const result = genericCandidates[i].data;
-        const candidate = Array.isArray(result)
-          ? (result.length === 1 ? result[0] : null)
-          : result;
-        if (Array.isArray(result) && result.length > 1) {
-          console.warn(`Skipping ambiguous destination roulette route (${result.length} candidates)`);
+        // Roletas duplicadas no mesmo escopo não podem zerar a distribuição:
+        // usa a mais antiga. Só recusa quando há candidatos de funis diferentes.
+        let candidate: any = null;
+        if (Array.isArray(result)) {
+          if (result.length > 0) {
+            const sameFunnel = result.every((c: any) => c.funnel_id === result[0].funnel_id);
+            if (sameFunnel) {
+              if (result.length > 1) {
+                console.warn(`Roletas duplicadas no mesmo escopo (${genericLabels[i]}); usando a mais antiga "${result[0].name}"`);
+              }
+              candidate = result[0];
+            } else {
+              console.warn(`Skipping ambiguous destination roulette route (${result.length} candidates em funis diferentes)`);
+            }
+          }
+        } else {
+          candidate = result;
         }
         if (candidate) {
           config = candidate;
