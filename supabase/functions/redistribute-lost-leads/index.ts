@@ -397,6 +397,17 @@ async function getAvailableAgentsFast(supabase: any, organization_id: string, el
     }));
   }
 
+  // Quem saiu da organização (membro inativo ou sem vínculo) não recebe leads, mesmo que ainda
+  // tenha configuração de roleta antiga (agent_distribution_settings / eligible_agents).
+  const { data: activeMembers } = await supabase
+    .from('organization_members')
+    .select('user_id')
+    .eq('organization_id', organization_id)
+    .eq('is_active', true)
+    .in('user_id', settings.map((s: any) => s.user_id));
+  const activeMemberIds = new Set((activeMembers || []).map((m: any) => m.user_id));
+  settings = settings.filter((s: any) => activeMemberIds.has(s.user_id));
+
   const userIds = settings.map((s: any) => s.user_id);
   const [profilesResult, membersResult] = await Promise.all([
     supabase.from('profiles').select('user_id, full_name').in('user_id', userIds),

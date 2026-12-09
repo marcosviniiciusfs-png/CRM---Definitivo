@@ -33,22 +33,25 @@ const FILTER_OPTIONS: { value: FilterType; label: string }[] = [
 
 const PAGE_SIZE = 50;
 
-export function DistributionTimeline() {
+export function DistributionTimeline({ configId }: { configId?: string }) {
   const { organizationId } = useOrganization();
   const [filter, setFilter] = useState<FilterType>("all");
   const [page, setPage] = useState(0);
   const [allItems, setAllItems] = useState<TimelineItem[]>([]);
 
   const { data: items = [], isLoading, isFetching } = useQuery({
-    queryKey: ["distribution-timeline", organizationId, page],
+    queryKey: ["distribution-timeline", organizationId, configId, page],
     queryFn: async () => {
       if (!organizationId) return [];
 
       const offset = page * PAGE_SIZE;
-      const { data, error } = await supabase
+      // Histórico desta roleta: filtra pelo config_id quando informado.
+      let query = supabase
         .from("lead_distribution_history")
         .select("id, lead_id, to_user_id, from_user_id, source_type, created_at, config_id, is_redistribution")
-        .eq("organization_id", organizationId)
+        .eq("organization_id", organizationId);
+      if (configId) query = query.eq("config_id", configId);
+      const { data, error } = await query
         .order("created_at", { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1);
 

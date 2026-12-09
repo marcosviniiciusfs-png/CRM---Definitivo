@@ -788,6 +788,17 @@ async function getAvailableAgents(supabase: any, organization_id: string, eligib
   }
 
   // 2. Buscar profiles para cada user_id
+  // Quem saiu da organização (membro inativo ou sem vínculo) não recebe leads, mesmo que ainda
+  // tenha configuração de roleta antiga (agent_distribution_settings / eligible_agents).
+  const { data: activeMembers } = await supabase
+    .from('organization_members')
+    .select('user_id')
+    .eq('organization_id', organization_id)
+    .eq('is_active', true)
+    .in('user_id', settings.map((s: any) => s.user_id));
+  const activeMemberIds = new Set((activeMembers || []).map((m: any) => m.user_id));
+  settings = settings.filter((s: any) => activeMemberIds.has(s.user_id));
+
   const userIds = settings.map((s: any) => s.user_id);
   const { data: profiles } = await supabase
     .from('profiles')
@@ -992,21 +1003,41 @@ async function selectWeighted(
   configId?: string,
   distributionWeights?: unknown,
 ) {
+  // A fatia de cada colaborador vale para o dia (horário de Brasília): a média do dia fecha no percentual.
   let query = supabase
     .from('lead_distribution_history')
-    .select('to_user_id')
+    .select('to_user_id, created_at')
     .eq('organization_id', organizationId)
+    .gte('created_at', startOfBrazilDayIso(new Date()))
     .order('created_at', { ascending: false })
-    .limit(1000);
+    .limit(20000);
   if (configId) query = query.eq('config_id', configId);
 
   const { data: history, error } = await query;
   if (error) console.error('[Weighted] Error fetching history:', error);
   const counts = new Map<string, number>();
+  const lastAssigned = new Map<string, number>();
   for (const record of history || []) {
     counts.set(record.to_user_id, (counts.get(record.to_user_id) || 0) + 1);
+    // Lista em ordem decrescente: a primeira ocorrência de cada colaborador é a mais recente.
+    if (!lastAssigned.has(record.to_user_id)) {
+      lastAssigned.set(record.to_user_id, new Date(record.created_at).getTime());
+    }
   }
-  return selectByPercentage(agents, distributionWeights, counts);
+  // Ordem decrescente: os primeiros são os leads mais recentes (usado para o limite de leads seguidos).
+  const recentUserIds: string[] = (history || []).slice(0, 2).map((record: { to_user_id: string }) => record.to_user_id);
+  return selectByPercentage(agents, distributionWeights, counts, lastAssigned, recentUserIds);
+}
+
+/** Início do dia atual no horário de Brasília (America/Sao_Paulo, UTC-03), em ISO. */
+function startOfBrazilDayIso(now: Date): string {
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  return new Date(`${day}T00:00:00-03:00`).toISOString();
 }
 
 function selectLoadBased(agents: any[]) {

@@ -125,19 +125,18 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: () => void 
 
 // ── Main Component ─────────────────────────────────────────────
 
-export function SmartRulesPanel() {
+export function SmartRulesPanel({ configId }: { configId: string }) {
   const { organizationId } = useOrganization();
   const queryClient = useQueryClient();
 
   const { data: rules, isLoading } = useQuery({
-    queryKey: ["smart-rules", organizationId],
+    queryKey: ["smart-rules", configId],
     queryFn: async (): Promise<SmartRulesData> => {
       if (!organizationId) return { system: DEFAULT_SYSTEM, custom: [] };
       const { data } = await supabase
         .from("lead_distribution_configs")
         .select("smart_rules")
-        .eq("organization_id", organizationId)
-        .limit(1)
+        .eq("id", configId)
         .maybeSingle();
 
       if (!data?.smart_rules || (typeof data.smart_rules === "object" && !("system" in (data.smart_rules as object)))) {
@@ -149,52 +148,39 @@ export function SmartRulesPanel() {
         custom: parsed.custom || [],
       };
     },
-    enabled: !!organizationId,
+    enabled: !!organizationId && !!configId,
     staleTime: 60_000,
   });
 
   const current = rules || { system: DEFAULT_SYSTEM, custom: [] };
 
   const saveMutation = useMutation({
-    scope: { id: `smart-rules-save-${organizationId || "none"}` },
+    scope: { id: `smart-rules-save-${configId}` },
     mutationFn: async (updated: SmartRulesData) => {
       if (!organizationId) throw new Error("Organizacao nao selecionada");
-      const { data: configs } = await supabase
+      // Regras são de cada roleta: grava só nesta roleta.
+      const { error } = await supabase
         .from("lead_distribution_configs")
-        .select("id")
-        .eq("organization_id", organizationId);
-      if (!configs?.length) {
-        throw new Error("Crie pelo menos uma roleta antes de configurar regras");
-      }
-      // Update all configs with the same smart_rules + sync timeout/auto_redistribute
-      for (const config of configs) {
-        const { error } = await supabase
-          .from("lead_distribution_configs")
-          .update({
-            smart_rules: updated as any,
-            redistribution_timeout_minutes: updated.system.auto_redistribute_timeout,
-            auto_redistribute: true,
-          })
-          .eq("id", config.id);
-        if (error) throw error;
-      }
+        .update({
+          smart_rules: updated as any,
+          redistribution_timeout_minutes: updated.system.auto_redistribute_timeout,
+          auto_redistribute: true,
+        })
+        .eq("id", configId);
+      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Regras salvas.");
     },
     onError: (error) => {
-      queryClient.invalidateQueries({ queryKey: ["smart-rules", organizationId] });
+      queryClient.invalidateQueries({ queryKey: ["smart-rules", configId] });
       console.error("Erro ao salvar regras:", error);
-      toast.error(
-        error instanceof Error && error.message.startsWith("Crie pelo menos")
-          ? "Crie uma roleta antes de configurar as regras."
-          : "Não foi possível salvar as regras. Tente novamente."
-      );
+      toast.error("Não foi possível salvar as regras. Tente novamente.");
     },
   });
 
   const applyRulesUpdate = (updater: (latest: SmartRulesData) => SmartRulesData) => {
-    const queryKey = ["smart-rules", organizationId];
+    const queryKey = ["smart-rules", configId];
     const latest = queryClient.getQueryData<SmartRulesData>(queryKey) || current;
     const updated = updater(latest);
     queryClient.setQueryData(queryKey, updated);
