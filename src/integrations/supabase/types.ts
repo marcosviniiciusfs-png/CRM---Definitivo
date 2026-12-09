@@ -1043,6 +1043,7 @@ export type Database = {
         Row: {
           ad_account_id: string | null
           ad_accounts: Json | null
+          auth_type: string
           business_id: string | null
           business_name: string | null
           created_at: string
@@ -1060,6 +1061,7 @@ export type Database = {
         Insert: {
           ad_account_id?: string | null
           ad_accounts?: Json | null
+          auth_type?: string
           business_id?: string | null
           business_name?: string | null
           created_at?: string
@@ -1077,6 +1079,7 @@ export type Database = {
         Update: {
           ad_account_id?: string | null
           ad_accounts?: Json | null
+          auth_type?: string
           business_id?: string | null
           business_name?: string | null
           created_at?: string

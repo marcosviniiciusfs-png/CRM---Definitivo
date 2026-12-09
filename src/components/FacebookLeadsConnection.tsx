@@ -3,7 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Facebook, CheckCircle, AlertCircle, Loader2, Megaphone, ExternalLink } from "lucide-react";
+import { Facebook, CheckCircle, AlertCircle, Loader2, Megaphone, ExternalLink, KeyRound } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { FormDistributionMode } from "@/components/FormDistributionMode";
 import { cn } from "@/lib/utils";
@@ -18,6 +20,8 @@ interface FacebookLeadsConnectionProps {
 
 export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnectionProps) => {
   const [showSuccess, setShowSuccess] = useState(false);
+  const [showSystemUserDialog, setShowSystemUserDialog] = useState(false);
+  const [systemUserToken, setSystemUserToken] = useState("");
 
   // Connection hook
   const {
@@ -67,8 +71,21 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
     switchingPage,
     handleConnect,
     handlePageSelect,
+    connectingSystemUser,
+    connectWithSystemUserToken,
     setShowPageSelector: setOAuthPageSelector,
   } = useFacebookOAuth(organizationId, handleConnectionSuccess);
+
+  const isSystemUser = activeIntegration?.auth_type === 'system_user';
+
+  const onSubmitSystemUserToken = async () => {
+    const ok = await connectWithSystemUserToken(systemUserToken);
+    if (ok) {
+      setSystemUserToken("");
+      setShowSystemUserDialog(false);
+      await checkConnection();
+    }
+  };
 
   // Handle disconnect with form reset
   const onDisconnect = async () => {
@@ -217,8 +234,10 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
             <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             <AlertDescription className="text-sm text-amber-800 dark:text-amber-200 flex items-start justify-between gap-3">
               <span>
-                <strong>Reconexão necessária.</strong> O acesso ao Facebook expirou.
-                Desconecte e conecte de novo para restaurar o acesso.
+                <strong>Reconexão necessária.</strong>{' '}
+                {isSystemUser
+                  ? 'O Facebook recusou o token de usuário de sistema. Gere um novo token na BM e clique em "Trocar token".'
+                  : 'O acesso ao Facebook expirou. Desconecte e conecte de novo para restaurar o acesso.'}
               </span>
             </AlertDescription>
           </Alert>
@@ -242,6 +261,15 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
                     ? `Conectado: ${activeIntegration?.page_name || 'Página configurada'}`
                     : 'Não conectado'}
               </p>
+              {isConnected && (
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {isSystemUser
+                    ? activeIntegration?.expires_at
+                      ? `Via usuário de sistema. Token válido até ${new Date(activeIntegration.expires_at).toLocaleDateString('pt-BR')}.`
+                      : 'Via usuário de sistema. Token sem prazo de validade.'
+                    : 'Via login pessoal no Facebook.'}
+                </p>
+              )}
               {isConnected && configuredFormIds.size > 0 && !needsReconnect && (
                 <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">
                   {configuredFormIds.size === 1 ? '1 formulário ativo' : `${configuredFormIds.size} formulários ativos`} no CRM
@@ -275,15 +303,27 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
                 ) : 'Gerenciar formulários'}
               </Button>
             )}
+            {isConnected && isSystemUser && (
+              <Button variant="outline" onClick={() => setShowSystemUserDialog(true)} className="gap-2">
+                <KeyRound className="h-4 w-4" />
+                Trocar token
+              </Button>
+            )}
             {isConnected ? (
               <Button variant="destructive" onClick={onDisconnect}>
                 Desconectar
               </Button>
             ) : (
-              <Button onClick={handleConnect} disabled={loading} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
-                <Facebook className="h-4 w-4" />
-                {loading ? 'Conectando…' : 'Conectar Facebook'}
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setShowSystemUserDialog(true)} className="gap-2">
+                  <KeyRound className="h-4 w-4" />
+                  Usar token
+                </Button>
+                <Button onClick={handleConnect} disabled={loading} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
+                  <Facebook className="h-4 w-4" />
+                  {loading ? 'Conectando…' : 'Conectar Facebook'}
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -356,6 +396,10 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
               <li>Vários formulários podem receber leads ao mesmo tempo.</li>
               <li>Cada lead chega com a fonte "Facebook Leads".</li>
             </ul>
+            <p>
+              Para não depender da conta pessoal de ninguém, use <strong>Usar token</strong> e cole um token de
+              usuário de sistema da BM. Esse token pode ser gerado sem prazo de validade.
+            </p>
           </div>
         )}
 
@@ -395,6 +439,56 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
                 {switchingPage && <Loader2 className="h-4 w-4 animate-spin ml-auto" />}
               </Button>
             ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Conexão por token de usuário de sistema */}
+      <Dialog
+        open={showSystemUserDialog}
+        onOpenChange={(open) => {
+          setShowSystemUserDialog(open);
+          if (!open) setSystemUserToken("");
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Conectar com usuário de sistema</DialogTitle>
+            <DialogDescription>
+              O token de usuário de sistema pertence à BM, não a uma pessoa. A conexão continua funcionando se quem configurou sair da empresa.
+            </DialogDescription>
+          </DialogHeader>
+          <ol className="list-decimal list-inside space-y-1.5 text-sm text-muted-foreground">
+            <li>No Gerenciador de Negócios, abra Configurações do negócio &gt; Usuários &gt; Usuários do sistema e crie um usuário com função Admin.</li>
+            <li>Em Atribuir ativos, dê controle total da página e acesso à conta de anúncios.</li>
+            <li>
+              Clique em Gerar novo token, escolha o app do KairoZ, validade Nunca e marque as permissões:{' '}
+              <code className="text-xs">leads_retrieval, pages_show_list, pages_manage_metadata, pages_read_engagement, ads_read, business_management</code>.
+            </li>
+            <li>Copie o token e cole abaixo. Se o app do KairoZ não aparecer na lista, fale com o suporte.</li>
+          </ol>
+          <div className="space-y-2">
+            <Label htmlFor="system-user-token">Token de usuário de sistema</Label>
+            <Textarea
+              id="system-user-token"
+              value={systemUserToken}
+              onChange={(e) => setSystemUserToken(e.target.value)}
+              placeholder="Cole o token aqui"
+              rows={3}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setShowSystemUserDialog(false)} disabled={connectingSystemUser}>
+              Cancelar
+            </Button>
+            <Button onClick={onSubmitSystemUserToken} disabled={connectingSystemUser || !systemUserToken.trim()}>
+              {connectingSystemUser ? (
+                <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Conectando…</>
+              ) : 'Conectar'}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

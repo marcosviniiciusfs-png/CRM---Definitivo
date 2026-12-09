@@ -574,7 +574,7 @@ Deno.serve(async (req) => {
     // Primeiro buscar a integração principal — usar a mais recente se houver múltiplas
     const { data: integrations, error: integrationError } = await supabase
       .from("facebook_integrations")
-      .select("id, page_id, page_name, ad_account_id, ad_accounts, business_id")
+      .select("id, page_id, page_name, ad_account_id, ad_accounts, business_id, auth_type")
       .eq("organization_id", organization_id)
       .order("created_at", { ascending: false })
       .limit(1);
@@ -683,7 +683,9 @@ Deno.serve(async (req) => {
         return new Response(
           JSON.stringify({
             error:
-              `O Facebook recusou o token desta conexão (${tokenCheck.error.message}). Reconecte sua conta do Facebook nas integrações.`,
+              integration?.auth_type === "system_user"
+                ? `O Facebook recusou o token de usuário de sistema (${tokenCheck.error.message}). Gere um novo token na BM e cole nas integrações.`
+                : `O Facebook recusou o token desta conexão (${tokenCheck.error.message}). Reconecte sua conta do Facebook nas integrações.`,
             errorCode: "META_TOKEN_INVALID",
             data: null,
             needsReconnect: true,

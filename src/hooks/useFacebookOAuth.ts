@@ -18,6 +18,8 @@ interface UseFacebookOAuthReturn {
   handleConnect: () => Promise<void>;
   handleOauthCallback: (code: string, state: string, redirectUri?: string) => Promise<void>;
   handlePageSelect: (selectedPageId: string) => Promise<void>;
+  connectingSystemUser: boolean;
+  connectWithSystemUserToken: (token: string) => Promise<boolean>;
   setShowPageSelector: (show: boolean) => void;
   setLoading: (loading: boolean) => void;
 }
@@ -32,6 +34,7 @@ export const useFacebookOAuth = (
   const [showPageSelector, setShowPageSelector] = useState(false);
   const [pendingIntegrationId, setPendingIntegrationId] = useState<string | null>(null);
   const [switchingPage, setSwitchingPage] = useState(false);
+  const [connectingSystemUser, setConnectingSystemUser] = useState(false);
 
   const handleOauthCallback = useCallback(async (code: string, state: string, redirectUri?: string) => {
     setLoading(true);
@@ -192,6 +195,60 @@ export const useFacebookOAuth = (
     }
   }, [pendingIntegrationId, organizationId, onConnectionSuccess]);
 
+  // Conexão com token de usuário de sistema da BM (alternativa ao login pessoal).
+  // Devolve true quando conectou, para o diálogo fechar.
+  const connectWithSystemUserToken = useCallback(async (token: string): Promise<boolean> => {
+    const trimmed = token.trim();
+    if (!organizationId || !trimmed) return false;
+    setConnectingSystemUser(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('facebook-connect-system-user', {
+        body: { organization_id: organizationId, token: trimmed },
+      });
+
+      if (error) {
+        // Erros 4xx da função trazem uma mensagem em português com o próximo passo.
+        let serverMessage: string | null = null;
+        try {
+          const ctx = (error as { context?: Response }).context;
+          if (ctx && typeof ctx.json === 'function') {
+            const payload = await ctx.json();
+            serverMessage = typeof payload?.error === 'string' ? payload.error : null;
+          }
+        } catch {
+          serverMessage = null;
+        }
+        logger.error('[FB-SYSUSER] Erro ao conectar:', error, serverMessage);
+        toast.error(serverMessage ?? 'Não foi possível conectar com o token. Tente novamente.');
+        return false;
+      }
+      if (data?.error) {
+        toast.error(data.error);
+        return false;
+      }
+
+      toast.success('Facebook conectado.');
+      if (Array.isArray(data?.missing_optional_scopes) && data.missing_optional_scopes.includes('ads_read')) {
+        toast.warning('O token não tem a permissão ads_read. Os leads chegam, mas as métricas de anúncio ficam vazias.');
+      }
+
+      if (data?.available_pages && data.available_pages.length > 1) {
+        setPendingIntegrationId(data.integration_id);
+        setAvailablePages(data.available_pages);
+        setShowPageSelector(true);
+      } else if (onConnectionSuccess) {
+        onConnectionSuccess(data);
+      }
+      return true;
+    } catch (err) {
+      logger.error('[FB-SYSUSER] Erro inesperado:', err);
+      toast.error('Não foi possível conectar com o token. Tente novamente.');
+      return false;
+    } finally {
+      setConnectingSystemUser(false);
+    }
+  }, [organizationId, onConnectionSuccess]);
+
   // Setup message listener for popup communication
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -238,6 +295,8 @@ export const useFacebookOAuth = (
     handleConnect,
     handleOauthCallback,
     handlePageSelect,
+    connectingSystemUser,
+    connectWithSystemUserToken,
     setShowPageSelector,
     setLoading,
   };

@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.0';
 import { getSupabasePublicUrl } from '../_shared/supabase-urls.ts';
 import { getAllowedFrontendOrigin, verifyOAuthState } from '../_shared/oauth-state.ts';
 import { encryptMetaToken } from '../_shared/meta-token-crypto.ts';
+import { discoverAdAccounts } from '../_shared/meta-ad-accounts.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -196,102 +197,15 @@ Deno.serve(async (req) => {
     }
 
     const selectedPage = pagesData.data[0];
-    let businessId = selectedPage?.business?.id || null;
-    let businessName = selectedPage?.business?.name || null;
 
-    // 3.5. Buscar contas de anúncios do usuário — PRIORIZAR BM conectada
+    // 3.5. Buscar contas de anúncios (prioridade: BM da página conectada)
     console.log('🔄 [FB-CALLBACK] Buscando contas de anúncios...');
-    let adAccounts: { id: string; name: string; status: number }[] = [];
-    let selectedAdAccountId: string | null = null;
-
-    // Tentativa 1: Contas do Business Manager da página (prioridade — filtra apenas contas da BM conectada)
-    if (businessId) {
-      console.log(`🔄 [FB-CALLBACK] Tentativa 1 — Business Manager da página: ${businessId} (${businessName})`);
-      try {
-        const bizAccountsUrl = `https://graph.facebook.com/v21.0/${businessId}/owned_ad_accounts?fields=id,name,account_status&limit=50&access_token=${accessToken}`;
-        const bizAccountsResponse = await fetch(bizAccountsUrl);
-        const bizAccountsData = await bizAccountsResponse.json();
-
-        if (bizAccountsData.data && bizAccountsData.data.length > 0) {
-          adAccounts = bizAccountsData.data.map((a: any) => ({
-            id: a.id,
-            name: a.name,
-            status: a.account_status ?? 1
-          }));
-          const activeAccount = adAccounts.find((a: any) => a.status === 1);
-          selectedAdAccountId = activeAccount?.id || adAccounts[0]?.id || null;
-          console.log(`✅ [FB-CALLBACK] ${adAccounts.length} conta(s) via BM da página. Selecionada: ${selectedAdAccountId}`);
-        } else {
-          console.log('⚠️ [FB-CALLBACK] Nenhuma conta via BM da página');
-        }
-      } catch (bizError: any) {
-        console.warn('⚠️ [FB-CALLBACK] Erro ao buscar contas via BM da página:', bizError.message);
-      }
-    }
-
-    // Tentativa 2: Contas pessoais do usuário (/me/adaccounts)
-    if (adAccounts.length === 0) {
-      console.log('🔄 [FB-CALLBACK] Tentativa 2 — /me/adaccounts');
-      try {
-        const adAccountsResponse = await fetch(
-          `https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_status&limit=50&access_token=${accessToken}`
-        );
-        const adAccountsData = await adAccountsResponse.json();
-
-        if (adAccountsData.data && adAccountsData.data.length > 0) {
-          adAccounts = adAccountsData.data.map((a: any) => ({
-            id: a.id,
-            name: a.name,
-            status: a.account_status ?? 1
-          }));
-          const activeAccount = adAccounts.find((a: any) => a.status === 1);
-          selectedAdAccountId = activeAccount?.id || adAccounts[0]?.id || null;
-          console.log(`✅ [FB-CALLBACK] ${adAccounts.length} conta(s) via /me/adaccounts. Selecionada: ${selectedAdAccountId}`);
-        } else {
-          console.log('⚠️ [FB-CALLBACK] Nenhuma conta via /me/adaccounts');
-        }
-      } catch (adsError: any) {
-        console.warn('⚠️ [FB-CALLBACK] Erro ao buscar contas via /me/adaccounts:', adsError.message);
-      }
-    }
-
-    // Tentativa 3: Descobrir TODOS os Business Managers do usuário
-    if (adAccounts.length === 0) {
-      console.log('🔄 [FB-CALLBACK] Tentativa 3 — Descobrindo Business Managers via /me/businesses');
-      try {
-        const bizListUrl = `https://graph.facebook.com/v21.0/me/businesses?fields=id,name&limit=50&access_token=${accessToken}`;
-        const bizListResponse = await fetch(bizListUrl);
-        const bizListData = await bizListResponse.json();
-
-        if (bizListData.data && bizListData.data.length > 0) {
-          console.log(`📋 [FB-CALLBACK] Encontrou ${bizListData.data.length} Business Manager(s)`);
-          for (const biz of bizListData.data) {
-            if (adAccounts.length > 0) break;
-            try {
-              const bizAccUrl = `https://graph.facebook.com/v21.0/${biz.id}/owned_ad_accounts?fields=id,name,account_status&limit=50&access_token=${accessToken}`;
-              const bizAccResp = await fetch(bizAccUrl);
-              const bizAccData = await bizAccResp.json();
-              if (bizAccData.data && bizAccData.data.length > 0) {
-                adAccounts = bizAccData.data.map((a: any) => ({
-                  id: a.id,
-                  name: a.name,
-                  status: a.account_status ?? 1
-                }));
-                const activeAccount = adAccounts.find((a: any) => a.status === 1);
-                selectedAdAccountId = activeAccount?.id || adAccounts[0]?.id || null;
-                businessId = biz.id;
-                businessName = biz.name;
-                console.log(`✅ [FB-CALLBACK] ${adAccounts.length} conta(s) no BM "${biz.name}" (${biz.id}). Selecionada: ${selectedAdAccountId}`);
-              }
-            } catch (accErr: any) {
-              console.warn(`⚠️ [FB-CALLBACK] Erro ao buscar contas no BM ${biz.id}:`, accErr.message);
-            }
-          }
-        }
-      } catch (bizListErr: any) {
-        console.warn('⚠️ [FB-CALLBACK] Erro ao listar Business Managers:', bizListErr.message);
-      }
-    }
+    const { adAccounts, selectedAdAccountId, businessId, businessName } = await discoverAdAccounts(
+      accessToken,
+      selectedPage?.business?.id || null,
+      selectedPage?.business?.name || null,
+      '[FB-CALLBACK]',
+    );
 
     console.log(`💾 [FB-CALLBACK] Salvando integração para página: ${selectedPage.name} (${selectedPage.id})`);
 
@@ -332,6 +246,7 @@ Deno.serve(async (req) => {
           // Salvar contas de anúncios
           ad_account_id: selectedAdAccountId,
           ad_accounts: adAccounts.length > 0 ? JSON.stringify(adAccounts) : null,
+          auth_type: 'oauth',
           // Reset webhook_verified so fetchLeadForms re-subscribes on next open
           webhook_verified: false,
           updated_at: new Date().toISOString()
@@ -354,7 +269,8 @@ Deno.serve(async (req) => {
           // Salvar contas de anúncios
           ad_account_id: selectedAdAccountId,
           ad_accounts: adAccounts.length > 0 ? JSON.stringify(adAccounts) : null,
-          webhook_verified: false
+          webhook_verified: false,
+          auth_type: 'oauth'
         })
         .select('id')
         .single();
@@ -388,7 +304,9 @@ Deno.serve(async (req) => {
         .from('facebook_integrations')
         .select('id, page_id')
         .eq('user_id', user_id)
-        .neq('id', integrationId);
+        .neq('id', integrationId)
+        // Integrações por usuário de sistema têm token próprio; não sobrescrever com o token pessoal.
+        .neq('auth_type', 'system_user');
 
       if (otherIntegrations && otherIntegrations.length > 0) {
         // Mapear page_id → page access token fresco da sessão OAuth atual
