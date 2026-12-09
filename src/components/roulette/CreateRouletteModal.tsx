@@ -11,7 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { ArrowRight, ArrowLeft, Check, Shuffle, Scale, Dices, Zap, ChartPie } from "lucide-react";
+import { AlertTriangle, Check, Info } from "lucide-react";
+import { getAvatarColor, getInitials } from "./utils";
+import { METHOD_INFO } from "./methodInfo";
 
 interface CreateRouletteModalProps {
   open: boolean;
@@ -19,28 +21,67 @@ interface CreateRouletteModalProps {
   editConfig?: any | null;
 }
 
-const METHODS = [
-  { value: "round_robin", label: "Rodízio", icon: Shuffle, desc: "Distribui em sequência entre os colaboradores ativos" },
-  { value: "weighted", label: "Por porcentagem", icon: ChartPie, desc: "Define quanto cada colaborador deve receber" },
-  { value: "load_based", label: "Por carga", icon: Scale, desc: "Envia para quem tem menos leads atribuídos" },
-  { value: "random", label: "Aleatório", icon: Dices, desc: "Escolhe o colaborador ao acaso" },
-  { value: "conversion_priority", label: "Smart AI", icon: Zap, desc: "Prioriza colaboradores com melhor taxa de conversão" },
+const METHOD_ORDER = ["round_robin", "weighted", "conversion_priority", "random", "load_based"];
+
+const SOURCE_OPTIONS = [
+  { value: "all", label: "Todos os canais", hint: "WhatsApp, Facebook e formulários" },
+  { value: "whatsapp", label: "WhatsApp", hint: "Só leads que chegam pelo WhatsApp" },
+  { value: "facebook", label: "Facebook Leads", hint: "Só leads de anúncios do Facebook" },
+  { value: "webhook", label: "Webhook (formulários)", hint: "Só leads de formulários externos" },
 ];
+
+type FormState = {
+  name: string;
+  description: string;
+  source_type: string;
+  funnel_id: string;
+  distribution_method: string;
+  eligible_agents: string[];
+  distribution_weights: Record<string, number>;
+  is_active: boolean;
+};
+
+const EMPTY_FORM: FormState = {
+  name: "",
+  description: "",
+  source_type: "all",
+  funnel_id: "",
+  distribution_method: "round_robin",
+  eligible_agents: [],
+  distribution_weights: {},
+  is_active: true,
+};
+
+function distributeEqually(agentIds: string[]): Record<string, number> {
+  if (agentIds.length === 0) return {};
+  const base = Math.floor(100 / agentIds.length);
+  const remainder = 100 - base * agentIds.length;
+  return Object.fromEntries(agentIds.map((id, index) => [id, base + (index < remainder ? 1 : 0)]));
+}
+
+/** Mantém a porcentagem de quem já estava e divide o restante entre quem entrou agora. */
+function keepWeightsForAgents(agentIds: string[], current: Record<string, number>): Record<string, number> {
+  const kept = agentIds.filter((id) => (current[id] || 0) > 0);
+  if (kept.length === 0) return distributeEqually(agentIds);
+  const next: Record<string, number> = {};
+  for (const id of agentIds) next[id] = current[id] || 0;
+  const missing = agentIds.filter((id) => !(current[id] > 0));
+  if (missing.length > 0) {
+    const used = kept.reduce((sum, id) => sum + current[id], 0);
+    const left = Math.max(0, 100 - used);
+    const base = Math.floor(left / missing.length);
+    const remainder = left - base * missing.length;
+    missing.forEach((id, index) => {
+      next[id] = base + (index < remainder ? 1 : 0);
+    });
+  }
+  return next;
+}
 
 export function CreateRouletteModal({ open, onOpenChange, editConfig }: CreateRouletteModalProps) {
   const { organizationId } = useOrganization();
   const queryClient = useQueryClient();
-  const [step, setStep] = useState(1);
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-    source_type: "all",
-    funnel_id: "",
-    distribution_method: "round_robin",
-    eligible_agents: [] as string[],
-    distribution_weights: {} as Record<string, number>,
-    is_active: true,
-  });
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const { data: funnels } = useQuery({
     queryKey: ["create-roulette-funnels", organizationId],
@@ -54,51 +95,46 @@ export function CreateRouletteModal({ open, onOpenChange, editConfig }: CreateRo
   });
 
   const { data: rawMembers } = useOrganizationMembers(organizationId);
-  const members = rawMembers?.filter(m => m.user_id).map(m => ({
+  const members = rawMembers?.filter((m) => m.user_id).map((m) => ({
     user_id: m.user_id!,
     full_name: m.full_name || (m as any).display_name || m.email || "Sem nome",
   })) || [];
 
-  // Load edit data
   useEffect(() => {
     if (editConfig && open) {
+      const agents: string[] = editConfig.eligible_agents || [];
       setForm({
         name: editConfig.name || "",
         description: editConfig.description || "",
         source_type: editConfig.source_type || "all",
         funnel_id: editConfig.funnel_id || "",
         distribution_method: editConfig.distribution_method || "round_robin",
-        eligible_agents: editConfig.eligible_agents || [],
+        eligible_agents: agents,
         distribution_weights: Object.keys(editConfig.distribution_weights || {}).length > 0
           ? editConfig.distribution_weights
-          : distributeEqually(editConfig.eligible_agents || []),
+          : distributeEqually(agents),
         is_active: editConfig.is_active ?? true,
       });
-      setStep(1);
     } else if (!open) {
-      setForm({ name: "", description: "", source_type: "all", funnel_id: "", distribution_method: "round_robin", eligible_agents: [], distribution_weights: {}, is_active: true });
-      setStep(1);
+      setForm(EMPTY_FORM);
     }
   }, [editConfig, open]);
 
-  const distributeEqually = (agentIds: string[]) => {
-    if (agentIds.length === 0) return {};
-    const base = Math.floor(100 / agentIds.length);
-    const remainder = 100 - (base * agentIds.length);
-    return Object.fromEntries(agentIds.map((id, index) => [id, base + (index < remainder ? 1 : 0)]));
-  };
-
-  const totalWeight = form.eligible_agents.reduce(
-    (total, id) => total + (Number(form.distribution_weights[id]) || 0), 0,
-  );
-  const totalSteps = form.distribution_method === "weighted" ? 4 : 3;
+  const selectedMembers = form.eligible_agents
+    .map((id) => members.find((m) => m.user_id === id))
+    .filter((m): m is { user_id: string; full_name: string } => !!m);
+  const totalWeight = form.eligible_agents.reduce((total, id) => total + (Number(form.distribution_weights[id]) || 0), 0);
+  const isWeighted = form.distribution_method === "weighted";
+  const weightsValid = !isWeighted || (form.eligible_agents.length > 0 && totalWeight === 100 &&
+    form.eligible_agents.every((id) => (form.distribution_weights[id] || 0) > 0));
+  const canSave = form.name.trim().length > 0 && weightsValid;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!organizationId) throw new Error("Sem organizacao");
       const payload: TablesInsert<"lead_distribution_configs"> = {
         ...form,
-        distribution_weights: form.distribution_method === "weighted" ? form.distribution_weights : {},
+        distribution_weights: isWeighted ? form.distribution_weights : {},
         organization_id: organizationId,
         funnel_id: form.funnel_id || null,
         triggers: ["new_lead"],
@@ -114,19 +150,16 @@ export function CreateRouletteModal({ open, onOpenChange, editConfig }: CreateRo
         const { error } = await supabase.from("lead_distribution_configs").insert(payload);
         if (error) throw error;
       }
-      // Auto-create agent settings
-      if (form.eligible_agents.length > 0) {
-        for (const agentId of form.eligible_agents) {
-          await supabase.from("agent_distribution_settings").upsert({
-            user_id: agentId,
-            organization_id: organizationId,
-            is_active: true,
-            is_paused: false,
-            max_capacity: 200,
-            capacity_enabled: false,
-            priority_weight: 1,
-          }, { onConflict: "user_id,organization_id", ignoreDuplicates: true });
-        }
+      for (const agentId of form.eligible_agents) {
+        await supabase.from("agent_distribution_settings").upsert({
+          user_id: agentId,
+          organization_id: organizationId,
+          is_active: true,
+          is_paused: false,
+          max_capacity: 200,
+          capacity_enabled: false,
+          priority_weight: 1,
+        }, { onConflict: "user_id,organization_id", ignoreDuplicates: true });
       }
     },
     onSuccess: () => {
@@ -140,217 +173,261 @@ export function CreateRouletteModal({ open, onOpenChange, editConfig }: CreateRo
     },
   });
 
-  const canProceed = () => {
-    if (step === 1) return form.name.trim().length > 0;
-    if (step === 3 && form.distribution_method === "weighted") return form.eligible_agents.length > 0;
-    if (step === 4) return totalWeight === 100 && form.eligible_agents.every(id => (form.distribution_weights[id] || 0) > 0);
-    return true;
+  const toggleAgent = (userId: string, checked: boolean) => {
+    const nextAgents = checked
+      ? [...form.eligible_agents, userId]
+      : form.eligible_agents.filter((id) => id !== userId);
+    setForm({
+      ...form,
+      eligible_agents: nextAgents,
+      distribution_weights: isWeighted
+        ? keepWeightsForAgents(nextAgents, form.distribution_weights)
+        : distributeEqually(nextAgents),
+    });
   };
+
+  // Resumo em linguagem simples do que essa roleta vai fazer.
+  const sourceLabel = SOURCE_OPTIONS.find((s) => s.value === form.source_type)?.label ?? "Todos os canais";
+  const funnelLabel = funnels?.find((f) => f.id === form.funnel_id)?.name;
+  const methodLabel = METHOD_INFO[form.distribution_method]?.label ?? form.distribution_method;
+  const agentsSummary = selectedMembers.length === 0
+    ? "todos os colaboradores ativos"
+    : isWeighted
+      ? selectedMembers.map((m) => `${m.full_name.split(" ")[0]} ${form.distribution_weights[m.user_id] || 0}%`).join(", ")
+      : `${selectedMembers.length} ${selectedMembers.length === 1 ? "colaborador" : "colaboradores"}`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{editConfig ? "Editar roleta" : "Nova roleta"}</DialogTitle>
-          <DialogDescription>
-            Configure a roleta em {editConfig ? "poucos passos" : "3 passos"}.
-          </DialogDescription>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto p-0">
+        <DialogHeader className="border-b px-6 py-4">
+          <DialogTitle>{editConfig ? "Configurar roleta" : "Nova roleta"}</DialogTitle>
+          <DialogDescription>Preencha as três partes. O resumo no fim mostra o que a roleta vai fazer.</DialogDescription>
         </DialogHeader>
 
-        {/* Step indicator */}
-        <div className="flex items-center gap-2 py-2">
-          {Array.from({ length: totalSteps }, (_, index) => index + 1).map(s => (
-            <div key={s} className="flex items-center gap-2 flex-1">
-              <div className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                s < step ? "bg-primary text-primary-foreground" :
-                s === step ? "bg-primary text-primary-foreground" :
-                "bg-muted text-muted-foreground"
-              }`}>
-                {s < step ? <Check className="h-3.5 w-3.5" /> : s}
-              </div>
-              {s < totalSteps && <div className={`flex-1 h-0.5 rounded ${s < step ? "bg-primary" : "bg-muted"}`} />}
-            </div>
-          ))}
-        </div>
-
-        <div className="py-4 space-y-5">
-          {/* Step 1: Basic info */}
-          {step === 1 && (
-            <div className="space-y-4">
+        <div className="space-y-6 px-6 py-5">
+          {/* 1. Identificação */}
+          <section className="space-y-4">
+            <SectionTitle number={1} title="Identificação" />
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Nome da roleta *</Label>
-                <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Ex: WhatsApp - Funil B2B" />
-              </div>
-              <div className="space-y-2">
-                <Label>Descrição</Label>
-                <Textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Descrição (opcional)" rows={2} />
-              </div>
-              <div className="space-y-2">
-                <Label>Origem</Label>
-                <Select value={form.source_type} onValueChange={v => setForm({ ...form, source_type: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos os canais</SelectItem>
-                    <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                    <SelectItem value="facebook">Facebook Leads</SelectItem>
-                    <SelectItem value="webhook">Webhook (formulários)</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="roulette-name">Nome da roleta *</Label>
+                <Input
+                  id="roulette-name"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Ex: WhatsApp B2B"
+                />
               </div>
               <div className="space-y-2">
                 <Label>Funil</Label>
-                <Select value={form.funnel_id || "__none__"} onValueChange={v => setForm({ ...form, funnel_id: v === "__none__" ? "" : v })}>
+                <Select value={form.funnel_id || "__none__"} onValueChange={(v) => setForm({ ...form, funnel_id: v === "__none__" ? "" : v })}>
                   <SelectTrigger><SelectValue placeholder="Todos os funis" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none__">Todos os funis (roleta genérica)</SelectItem>
-                    {funnels?.map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                    <SelectItem value="__none__">Todos os funis</SelectItem>
+                    {funnels?.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">Os leads distribuídos por esta roleta entram nesse funil.</p>
               </div>
             </div>
-          )}
-
-          {/* Step 2: Method */}
-          {step === 2 && (
-            <div className="space-y-3">
-              <Label className="text-sm font-semibold">Método de distribuição</Label>
-              <div className="grid grid-cols-2 gap-3">
-                {METHODS.map(m => {
-                  const Icon = m.icon;
-                  return (
-                    <button
-                      key={m.value}
-                      onClick={() => setForm({
-                        ...form,
-                        distribution_method: m.value,
-                        distribution_weights: m.value === "weighted" && Object.keys(form.distribution_weights).length === 0
-                          ? distributeEqually(form.eligible_agents)
-                          : form.distribution_weights,
-                      })}
-                      className={`flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all ${
-                        form.distribution_method === m.value
-                          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                          : "border-border hover:border-primary/30"
-                      }`}
-                    >
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                        form.distribution_method === m.value ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                      }`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <span className="text-sm font-semibold">{m.label}</span>
-                      <span className="text-[11px] text-muted-foreground leading-snug">{m.desc}</span>
-                    </button>
-                  );
-                })}
+            <div className="space-y-2">
+              <Label>De onde vêm os leads</Label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {SOURCE_OPTIONS.map((option) => (
+                  <OptionRow
+                    key={option.value}
+                    selected={form.source_type === option.value}
+                    onClick={() => setForm({ ...form, source_type: option.value })}
+                    title={option.label}
+                    description={option.hint}
+                  />
+                ))}
               </div>
             </div>
-          )}
+            <div className="space-y-2">
+              <Label htmlFor="roulette-description">Descrição (opcional)</Label>
+              <Textarea
+                id="roulette-description"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Para que serve esta roleta"
+                rows={2}
+              />
+            </div>
+          </section>
 
-          {/* Step 3: Agents */}
-          {step === 3 && (
-            <div className="space-y-3">
-              <Label className="text-sm font-semibold">Colaboradores elegíveis</Label>
-              <p className="text-xs text-muted-foreground">Selecione quais colaboradores recebem leads desta roleta.</p>
-              <div className="space-y-2 max-h-56 overflow-y-auto border rounded-lg p-3">
-                {members.length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-4">Nenhum colaborador encontrado.</p>
-                ) : (
-                  members.map(member => (
-                    <label key={member.user_id} className="flex items-center gap-2.5 cursor-pointer py-1">
-                      <input
-                        type="checkbox"
-                        checked={form.eligible_agents.includes(member.user_id)}
-                        onChange={e => {
-                          const nextAgents = e.target.checked
-                            ? [...form.eligible_agents, member.user_id]
-                            : form.eligible_agents.filter(id => id !== member.user_id);
-                          if (e.target.checked) {
-                            setForm({ ...form, eligible_agents: nextAgents, distribution_weights: distributeEqually(nextAgents) });
-                          } else {
-                            setForm({ ...form, eligible_agents: nextAgents, distribution_weights: distributeEqually(nextAgents) });
-                          }
-                        }}
-                        className="rounded"
-                      />
-                      <span className="text-sm">{member.full_name}</span>
-                    </label>
-                  ))
-                )}
+          {/* 2. Como distribuir */}
+          <section className="space-y-4">
+            <SectionTitle number={2} title="Como distribuir" />
+            <div className="grid gap-2 sm:grid-cols-2">
+              {METHOD_ORDER.map((value) => {
+                const info = METHOD_INFO[value];
+                return (
+                  <OptionRow
+                    key={value}
+                    selected={form.distribution_method === value}
+                    onClick={() => setForm({
+                      ...form,
+                      distribution_method: value,
+                      distribution_weights: value === "weighted"
+                        ? keepWeightsForAgents(form.eligible_agents, form.distribution_weights)
+                        : form.distribution_weights,
+                    })}
+                    title={info.label}
+                    description={info.short}
+                  />
+                );
+              })}
+            </div>
+            {form.distribution_method === "load_based" && (
+              <div className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>Hoje a carga não é calculada: o lead vai sempre para o primeiro colaborador da lista. Prefira Rodízio ou Porcentagem.</p>
               </div>
-              {form.eligible_agents.length === 0 && (
-                <p className="text-xs text-muted-foreground">Se você não selecionar ninguém, todos os colaboradores ativos ficam elegíveis.</p>
+            )}
+            <div className="flex gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>{METHOD_INFO[form.distribution_method]?.explain}</p>
+            </div>
+          </section>
+
+          {/* 3. Quem recebe */}
+          <section className="space-y-4">
+            <SectionTitle number={3} title="Quem recebe os leads" />
+            <p className="text-xs text-muted-foreground">
+              Marque quem entra nesta roleta. Se não marcar ninguém, todos os colaboradores ativos entram.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {members.length === 0 && (
+                <p className="col-span-full py-4 text-center text-xs text-muted-foreground">Nenhum colaborador encontrado.</p>
               )}
+              {members.map((member) => {
+                const checked = form.eligible_agents.includes(member.user_id);
+                return (
+                  <label
+                    key={member.user_id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors ${
+                      checked ? "border-primary bg-primary/5" : "hover:border-primary/30"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => toggleAgent(member.user_id, e.target.checked)}
+                      className="h-4 w-4 rounded"
+                    />
+                    <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${getAvatarColor(member.full_name)}`}>
+                      {getInitials(member.full_name)}
+                    </div>
+                    <span className="min-w-0 flex-1 truncate text-sm">{member.full_name}</span>
+                  </label>
+                );
+              })}
             </div>
-          )}
 
-          {/* Step 4: Percentages (weighted only) */}
-          {step === 4 && form.distribution_method === "weighted" && (
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <Label className="text-sm font-semibold">Porcentagem por colaborador</Label>
-                  <p className="mt-1 text-xs text-muted-foreground">Defina quanto dos novos leads cada colaborador recebe.</p>
+            {isWeighted && selectedMembers.length > 0 && (
+              <div className="space-y-3 rounded-xl border p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">Porcentagem de cada um</p>
+                    <p className="text-xs text-muted-foreground">Quem tem percentual maior recebe mais leads no dia.</p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, distribution_weights: distributeEqually(form.eligible_agents) })}>
+                    Dividir igualmente
+                  </Button>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, distribution_weights: distributeEqually(form.eligible_agents) })}>
-                  Dividir igualmente
-                </Button>
-              </div>
-              <div className="space-y-2">
-                {form.eligible_agents.map(agentId => {
-                  const member = members.find(item => item.user_id === agentId);
-                  return (
-                    <div key={agentId} className="flex items-center justify-between gap-4 rounded-lg border p-3">
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{member?.full_name || "Colaborador"}</span>
-                      <div className="flex items-center gap-2">
+                <div className="space-y-2">
+                  {selectedMembers.map((member) => (
+                    <div key={member.user_id} className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 flex-1 truncate text-sm">{member.full_name}</span>
+                      <div className="flex items-center gap-1.5">
                         <Input
                           type="number"
                           min={1}
                           max={100}
                           step={1}
-                          value={form.distribution_weights[agentId] ?? ""}
-                          onChange={event => {
+                          value={form.distribution_weights[member.user_id] ?? ""}
+                          onChange={(event) => {
                             const value = Math.max(0, Math.min(100, Number(event.target.value)));
-                            setForm({ ...form, distribution_weights: { ...form.distribution_weights, [agentId]: value } });
+                            setForm({ ...form, distribution_weights: { ...form.distribution_weights, [member.user_id]: value } });
                           }}
                           className="h-9 w-20 text-right"
-                          aria-label={`Porcentagem de ${member?.full_name || "colaborador"}`}
+                          aria-label={`Porcentagem de ${member.full_name}`}
                         />
                         <span className="text-sm text-muted-foreground">%</span>
                       </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${
+                  totalWeight === 100
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600"
+                    : "border-destructive/40 bg-destructive/10 text-destructive"
+                }`}>
+                  <span className="font-medium">Total</span>
+                  <span className="font-bold">{totalWeight}% de 100%</span>
+                </div>
+                {totalWeight !== 100 && <p className="text-xs text-destructive">A soma precisa dar 100%.</p>}
               </div>
-              <div className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${totalWeight === 100 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600" : "border-destructive/40 bg-destructive/10 text-destructive"}`}>
-                <span className="font-medium">Total configurado</span>
-                <span className="font-bold">{totalWeight}% de 100%</span>
-              </div>
-              {totalWeight !== 100 && <p className="text-xs text-destructive">A soma das porcentagens precisa ser 100%.</p>}
-            </div>
-          )}
+            )}
+          </section>
+
+          {/* Resumo */}
+          <section className="space-y-2 rounded-xl border bg-muted/30 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Resumo</p>
+            <p className="text-sm leading-relaxed">
+              Leads de <strong>{sourceLabel.toLowerCase()}</strong>
+              {funnelLabel ? <> do funil <strong>{funnelLabel}</strong></> : <> de <strong>qualquer funil</strong></>} serão
+              distribuídos por <strong>{methodLabel.toLowerCase()}</strong> entre <strong>{agentsSummary}</strong>.
+            </p>
+          </section>
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-between pt-2 border-t">
-          {step > 1 ? (
-            <Button variant="outline" onClick={() => setStep(s => s - 1)} className="gap-1">
-              <ArrowLeft className="h-4 w-4" /> Voltar
-            </Button>
-          ) : (
+        <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t bg-background px-6 py-3">
+          <p className="text-xs text-muted-foreground">
+            {!form.name.trim() ? "Dê um nome para a roleta." : !weightsValid && isWeighted ? "Ajuste as porcentagens para somar 100%." : "Pronto para salvar."}
+          </p>
+          <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          )}
-          {step < totalSteps ? (
-            <Button onClick={() => setStep(s => s + 1)} disabled={!canProceed()} className="gap-1">
-              Próximo <ArrowRight className="h-4 w-4" />
+            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !canSave} className="gap-1.5">
+              <Check className="h-4 w-4" />
+              {saveMutation.isPending ? "Salvando..." : editConfig ? "Salvar alterações" : "Criar roleta"}
             </Button>
-          ) : (
-            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || (form.distribution_method === "weighted" && totalWeight !== 100)}>
-              {saveMutation.isPending ? "Salvando..." : editConfig ? "Salvar roleta" : "Criar roleta"}
-            </Button>
-          )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SectionTitle({ number, title }: { number: number; title: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">{number}</span>
+      <h3 className="text-sm font-semibold">{title}</h3>
+    </div>
+  );
+}
+
+function OptionRow({ selected, onClick, title, description }: { selected: boolean; onClick: () => void; title: string; description: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+        selected ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "hover:border-primary/30"
+      }`}
+    >
+      <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+        selected ? "border-primary bg-primary" : "border-muted-foreground/40"
+      }`}>
+        {selected && <span className="h-1.5 w-1.5 rounded-full bg-primary-foreground" />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold">{title}</span>
+        <span className="block text-xs leading-snug text-muted-foreground">{description}</span>
+      </span>
+    </button>
   );
 }

@@ -7,39 +7,46 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { LoadingAnimation } from "@/components/LoadingAnimation";
 import { RouletteAnalyticsBar } from "@/components/roulette/RouletteAnalyticsBar";
 import { RouletteCard } from "@/components/roulette/RouletteCard";
-import { AgentCapacityPanel } from "@/components/roulette/AgentCapacityPanel";
-import { SmartRulesPanel } from "@/components/roulette/SmartRulesPanel";
-import { DistributionTimeline } from "@/components/roulette/DistributionTimeline";
 import { CreateRouletteModal } from "@/components/roulette/CreateRouletteModal";
 import { RedistributeFromCollaboratorPanel } from "@/components/roulette/RedistributeFromCollaboratorPanel";
 import { RedistributeBatchDialog } from "@/components/RedistributeBatchDialog";
+import { RedistributeFirstStageDialog } from "@/components/roulette/RedistributeFirstStageDialog";
+import { RedistributeStageDialog, type StageOption } from "@/components/roulette/RedistributeStageDialog";
 import { toast } from "sonner";
 import {
   Plus,
-  AlertCircle,
   RefreshCw,
-  Shuffle,
-  Users,
-  Sparkles,
-  History,
-  Skull,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 
-type TabValue = "roulettes" | "agents" | "rules" | "history";
+/** IDs das primeiras etapas (menor position, sem won/lost) de cada funil da organização. */
+async function loadFirstStageIds(organizationId: string): Promise<string[]> {
+  const { data } = await supabase
+    .from("funnel_stages")
+    .select("id, funnel_id, position, sales_funnels!inner(organization_id)")
+    .eq("sales_funnels.organization_id", organizationId)
+    .not("stage_type", "in", "(won,lost)")
+    .order("position", { ascending: true });
+  const firstByFunnel = new Map<string, string>();
+  for (const stage of data || []) {
+    if (!firstByFunnel.has(stage.funnel_id)) firstByFunnel.set(stage.funnel_id, stage.id);
+  }
+  return [...firstByFunnel.values()];
+}
 
 export default function LeadDistribution() {
   const { isReady, isLoading: orgLoading } = useOrganizationReady();
   const { organizationId } = useOrganization();
   const permissions = usePermissions();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<TabValue>("roulettes");
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editConfig, setEditConfig] = useState<any>(null);
   const [redistributeOpen, setRedistributeOpen] = useState(false);
   const [redistributeLostOpen, setRedistributeLostOpen] = useState(false);
+  const [redistributeFirstOpen, setRedistributeFirstOpen] = useState(false);
+  const [redistributeStageOpen, setRedistributeStageOpen] = useState(false);
 
   // Redistribution progress state
   const [redistProgress, setRedistProgress] = useState({ current: 0, total: 0, isRunning: false });
@@ -272,6 +279,124 @@ export default function LeadDistribution() {
     },
   });
 
+  // Leads na primeira etapa de cada funil (ex.: Novo Lead)
+  const { data: firstStageLeadsCount } = useQuery({
+    queryKey: ["first-stage-leads-count", organizationId],
+    queryFn: async () => {
+      if (!organizationId) return 0;
+      const ids = await loadFirstStageIds(organizationId);
+      if (ids.length === 0) return 0;
+      const { count } = await supabase
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", organizationId)
+        .in("funnel_stage_id", ids);
+      return count || 0;
+    },
+    enabled: !!organizationId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  // Etapas de todos os funis com a contagem de leads (para o diálogo de redistribuição por etapa)
+  const { data: stageOptions } = useQuery({
+    queryKey: ["redistribute-stage-options", organizationId],
+    queryFn: async (): Promise<StageOption[]> => {
+      if (!organizationId) return [];
+      const { data: stages } = await supabase
+        .from("funnel_stages")
+        .select("id, name, position, funnel_id, sales_funnels!inner(name, organization_id)")
+        .eq("sales_funnels.organization_id", organizationId)
+        .order("position", { ascending: true });
+      const rows = (stages || []) as any[];
+      const counts = await Promise.all(rows.map(async (stage) => {
+        const { count } = await supabase
+          .from("leads")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", organizationId)
+          .eq("funnel_stage_id", stage.id);
+        return count || 0;
+      }));
+      return rows.map((stage, index) => ({
+        id: stage.id,
+        name: stage.name,
+        funnelName: stage.sales_funnels?.name ?? "Funil",
+        count: counts[index],
+      }));
+    },
+    enabled: !!organizationId && redistributeStageOpen,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  // Redistribuir leads da primeira etapa: cada chamada processa um lote; o cursor (after_id) avança por id
+  const redistributeFirstStageMutation = useMutation({
+    mutationFn: async ({ configId, destinationUserId, stageIds, total }: { configId: string | null; destinationUserId: string | null; stageIds?: string[] | null; total?: number }) => {
+      if (!organizationId) return { redistributed: 0, skipped: 0 };
+
+      setRedistProgress({ current: 0, total: total ?? firstStageLeadsCount ?? 0, isRunning: true });
+
+      let totalRedistributed = 0;
+      let totalSkipped = 0;
+      let hasMore = true;
+      let afterId: string | null = null;
+      let iteration = 0;
+      const MAX_ITERATIONS = 2000;
+      const DELAY_MS = 300;
+
+      while (hasMore && iteration < MAX_ITERATIONS) {
+        iteration++;
+        const { data, error }: { data: any; error: any } = await supabase.functions.invoke("redistribute-first-stage-leads", {
+          body: {
+            organization_id: organizationId,
+            config_id: configId,
+            destination_user_id: destinationUserId,
+            stage_ids: stageIds && stageIds.length > 0 ? stageIds : undefined,
+            after_id: afterId,
+          },
+        });
+        if (error) throw error;
+        if (data?.success === false) throw new Error(data.error || "Falha ao redistribuir");
+
+        totalRedistributed += data?.redistributed_count || 0;
+        totalSkipped += data?.skipped || 0;
+        afterId = data?.next_after_id ?? afterId;
+        hasMore = data?.has_more === true && !!afterId;
+
+        setRedistProgress(prev => ({ ...prev, current: totalRedistributed }));
+
+        if (hasMore) {
+          await new Promise(resolve => setTimeout(resolve, DELAY_MS));
+        }
+      }
+
+      setRedistProgress(prev => ({ ...prev, isRunning: false }));
+      return { redistributed: totalRedistributed, skipped: totalSkipped };
+    },
+    onSuccess: ({ redistributed, skipped }) => {
+      queryClient.invalidateQueries({ queryKey: ["first-stage-leads-count"] });
+      queryClient.invalidateQueries({ queryKey: ["unassigned-leads-count"] });
+      queryClient.invalidateQueries({ queryKey: ["lead-distribution-configs"] });
+      if (redistributed > 0) {
+        const msg = `${redistributed} ${redistributed === 1 ? "lead redistribuído" : "leads redistribuídos"}.`;
+        if (skipped > 0) {
+          toast.warning(`${msg} ${skipped} ${skipped === 1 ? "lead ficou" : "leads ficaram"} sem roleta ou colaborador disponível.`);
+        } else {
+          toast.success(msg);
+        }
+      } else {
+        toast.info("Nenhum lead foi redistribuído.");
+      }
+      setRedistributeFirstOpen(false);
+      setTimeout(() => setRedistProgress({ current: 0, total: 0, isRunning: false }), 3000);
+    },
+    onError: (err: Error) => {
+      console.error("Erro ao redistribuir leads da primeira etapa:", err);
+      toast.error("Não foi possível redistribuir os leads. Tente novamente.");
+      setRedistProgress({ current: 0, total: 0, isRunning: false });
+    },
+  });
+
   // Redistribuir leads de um colaborador (loop client-side: cada chamada
   // processa 1 batch, frontend mostra progresso entre chamadas)
   const redistributeFromCollaboratorMutation = useMutation({
@@ -374,19 +499,45 @@ export default function LeadDistribution() {
     onError: () => toast.error("Não foi possível excluir a roleta. Tente novamente."),
   });
 
+  const activeRouletteCount = (configs ?? []).filter((config) => config.is_active).length;
+
   if (orgLoading || !isReady) return <LoadingAnimation />;
 
   return (
-    <div className="space-y-4 sm:space-y-6 max-w-5xl mx-auto min-w-0 overflow-hidden">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Roleta de leads</h1>
-          <p className="text-muted-foreground mt-1">Reparta os leads automaticamente entre os colaboradores.</p>
+    <div className="space-y-4 max-w-6xl mx-auto min-w-0 overflow-hidden px-3 pt-2 pb-2 sm:px-5 sm:pt-4">
+      {/* Cabeçalho no mesmo padrão do Funil de vendas */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.01em] text-foreground truncate">Roleta de leads</h1>
+          <p className="text-xs sm:text-[13px] text-muted-foreground tabular-nums">
+            {activeRouletteCount} de {configs?.length ?? 0} {(configs?.length ?? 0) === 1 ? "roleta ativa" : "roletas ativas"}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5">
+                <RefreshCw className="h-4 w-4" />
+                Redistribuir
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={!unassignedCount} onSelect={() => setRedistributeOpen(true)}>
+                Leads sem responsável ({unassignedCount ?? 0})
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!lostLeadsCount} onSelect={() => setRedistributeLostOpen(true)}>
+                Leads na etapa Perdido ({lostLeadsCount ?? 0})
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!firstStageLeadsCount} onSelect={() => setRedistributeFirstOpen(true)}>
+                Leads da primeira etapa do funil ({firstStageLeadsCount ?? 0})
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setRedistributeStageOpen(true)}>
+                Leads de uma etapa…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {permissions.canCreateRoulettes && (
-            <Button onClick={() => { setEditConfig(null); setCreateModalOpen(true); }} className="gap-2">
+            <Button size="sm" onClick={() => { setEditConfig(null); setCreateModalOpen(true); }} className="h-9 gap-1.5">
               <Plus className="h-4 w-4" />
               Nova roleta
             </Button>
@@ -396,14 +547,6 @@ export default function LeadDistribution() {
 
       {/* Analytics bar */}
       <RouletteAnalyticsBar />
-
-      {/* Redistribuir leads de um colaborador (colapsavel) */}
-      <RedistributeFromCollaboratorPanel
-        onConfirm={async (userIds, configId, destinationUserId) => {
-          await redistributeFromCollaboratorMutation.mutateAsync({ userIds, configId, destinationUserId });
-        }}
-        isPending={redistributeFromCollaboratorMutation.isPending}
-      />
 
       {/* Redistribution progress bar */}
       {redistProgress.isRunning && redistProgress.total > 0 && (
@@ -436,85 +579,16 @@ export default function LeadDistribution() {
         </div>
       )}
 
-      {/* Unassigned leads alert */}
-      {(unassignedCount ?? 0) > 0 && !redistProgress.isRunning && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 dark:border-orange-500/20 dark:bg-orange-500/5 p-3 sm:p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-500/10 shrink-0">
-                <AlertCircle className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-orange-800 dark:text-orange-300">
-                  {unassignedCount} {unassignedCount === 1 ? "lead sem responsável" : "leads sem responsável"}
-                </p>
-                <p className="text-xs text-orange-600/70 dark:text-orange-400/60">
-                  Leads que não foram distribuídos automaticamente.
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() => setRedistributeOpen(true)}
-              className="gap-2 border-orange-300 text-orange-700 hover:bg-orange-100 dark:border-orange-500/30 dark:text-orange-400 dark:hover:bg-orange-500/10"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Redistribuir agora
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Redistribuir leads de um colaborador */}
+      <RedistributeFromCollaboratorPanel
+        onConfirm={async (userIds, configId, destinationUserId) => {
+          await redistributeFromCollaboratorMutation.mutateAsync({ userIds, configId, destinationUserId });
+        }}
+        isPending={redistributeFromCollaboratorMutation.isPending}
+      />
 
-      {/* Lost leads alert */}
-      {(lostLeadsCount ?? 0) > 0 && !redistProgress.isRunning && (
-        <div className="rounded-xl border border-red-200 bg-red-50 dark:border-red-500/20 dark:bg-red-500/5 p-3 sm:p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100 dark:bg-red-500/10 shrink-0">
-                <Skull className="h-5 w-5 text-red-600 dark:text-red-400" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-red-800 dark:text-red-300">
-                  {lostLeadsCount} {lostLeadsCount === 1 ? "lead" : "leads"} na etapa Perdido
-                </p>
-                <p className="text-xs text-red-600/70 dark:text-red-400/60">
-                  Redistribua esses leads para tentar de novo com outro colaborador.
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() => setRedistributeLostOpen(true)}
-              className="gap-2 border-red-300 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Redistribuir perdidos
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={v => setActiveTab(v as TabValue)}>
-        <TabsList>
-          <TabsTrigger value="roulettes" className="gap-1.5">
-            <Shuffle className="h-3.5 w-3.5" /> Roletas
-          </TabsTrigger>
-          <TabsTrigger value="agents" className="gap-1.5">
-            <Users className="h-3.5 w-3.5" /> Colaboradores
-          </TabsTrigger>
-          {permissions.canCreateRoulettes && (
-            <TabsTrigger value="rules" className="gap-1.5">
-              <Sparkles className="h-3.5 w-3.5" /> Regras
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="history" className="gap-1.5">
-            <History className="h-3.5 w-3.5" /> Histórico
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Roletas tab */}
-        <TabsContent value="roulettes" className="mt-4">
+      {/* Roletas */}
+      <div>
           {configsLoading ? (
             <LoadingAnimation text="Carregando roletas" />
           ) : !configs?.length ? (
@@ -533,7 +607,7 @@ export default function LeadDistribution() {
               )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {configs.map(config => (
                 <RouletteCard
                   key={config.id}
@@ -550,25 +624,7 @@ export default function LeadDistribution() {
               ))}
             </div>
           )}
-        </TabsContent>
-
-        {/* Agentes tab */}
-        <TabsContent value="agents" className="mt-4">
-          <AgentCapacityPanel />
-        </TabsContent>
-
-        {/* Regras inteligentes tab */}
-        {permissions.canCreateRoulettes && (
-          <TabsContent value="rules" className="mt-4">
-            <SmartRulesPanel />
-          </TabsContent>
-        )}
-
-        {/* Historico tab */}
-        <TabsContent value="history" className="mt-4">
-          <DistributionTimeline />
-        </TabsContent>
-      </Tabs>
+      </div>
 
       {/* Create/Edit modal */}
       <CreateRouletteModal
@@ -587,6 +643,33 @@ export default function LeadDistribution() {
         showAutoOption={true}
         title="Redistribuir leads sem responsável"
         description="Escolha qual roleta vai redistribuir os leads."
+      />
+
+      {/* Redistribute stages dialog */}
+      <RedistributeStageDialog
+        open={redistributeStageOpen}
+        onOpenChange={setRedistributeStageOpen}
+        organizationId={organizationId}
+        stages={stageOptions ?? []}
+        roulettes={(configs ?? []).filter(c => c.is_active).map(c => ({ id: c.id, name: c.name }))}
+        isPending={redistributeFirstStageMutation.isPending}
+        onConfirm={({ stageIds, total, configId, destinationUserId }) => {
+          redistributeFirstStageMutation.mutate(
+            { configId, destinationUserId, stageIds, total },
+            { onSuccess: () => setRedistributeStageOpen(false) },
+          );
+        }}
+      />
+
+      {/* Redistribute first stage dialog */}
+      <RedistributeFirstStageDialog
+        open={redistributeFirstOpen}
+        onOpenChange={setRedistributeFirstOpen}
+        organizationId={organizationId}
+        roulettes={(configs ?? []).filter(c => c.is_active).map(c => ({ id: c.id, name: c.name }))}
+        totalLeads={firstStageLeadsCount ?? 0}
+        isPending={redistributeFirstStageMutation.isPending}
+        onConfirm={(target) => redistributeFirstStageMutation.mutate(target)}
       />
 
       {/* Redistribute lost leads dialog */}

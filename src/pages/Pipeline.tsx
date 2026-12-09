@@ -45,7 +45,7 @@ import { ptBR } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
 import { useToggleNoShow } from "@/hooks/useToggleNoShow";
 import type { StatusReuniao } from "@/types/chat";
-import { isLeadDuplicateRecord } from "@/lib/leadDuplicate";
+import { findRepeatedPhoneLeadIds, isLeadDuplicateRecord } from "@/lib/leadDuplicate";
 import { isDemoRoute } from "@/lib/demoMode";
 import { parseMeetingSchedule, toMeetingScheduleLocalISOString } from "@/lib/meetingSchedule";
 import {
@@ -165,6 +165,23 @@ const sortFunnelStages = (stages: any[]) => [...stages].sort((a: any, b: any) =>
   if (Boolean(a.is_final) !== Boolean(b.is_final)) return a.is_final ? 1 : -1;
   return a.position - b.position;
 });
+
+/** Início de um dia escolhido no calendário, no horário de Brasília (UTC-03), em ISO. */
+function brDayStartIso(day: Date): string {
+  const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  return new Date(`${key}T00:00:00-03:00`).toISOString();
+}
+
+/** Período de criação do lead no banco, em dias de Brasília: do dia inicial ao dia final, inclusive. */
+function applyCreatedAtRange(q: any, range: { from?: Date; to?: Date }): any {
+  let out = q;
+  if (range.from) out = out.gte('created_at', brDayStartIso(range.from));
+  if (range.to) {
+    const nextDay = new Date(range.to.getFullYear(), range.to.getMonth(), range.to.getDate() + 1);
+    out = out.lt('created_at', brDayStartIso(nextDay));
+  }
+  return out;
+}
 
 const Pipeline = () => {
   const navigate = useNavigate();
@@ -774,7 +791,8 @@ const Pipeline = () => {
 
   // Cache de leads com React Query (2 min)
   const pipelineCacheKey = ['pipeline-leads', organizationId, user?.id,
-    selectedFunnelId, canViewOrganizationLeads, responsibleFilter, isDemo];
+    selectedFunnelId, canViewOrganizationLeads, responsibleFilter, isDemo,
+    dateRange.from?.getTime() ?? null, dateRange.to?.getTime() ?? null];
 
   const { data: cachedLeadsResult, isFetching: isFetchingLeads } = useQuery({
     queryKey: pipelineCacheKey,
@@ -829,6 +847,8 @@ const Pipeline = () => {
         return q;
       };
 
+      const applyDateFilter = (q: any) => applyCreatedAtRange(q, dateRange);
+
       // 1) Buscar contagens por stage via RPC otimizada (GROUP BY no banco)
       //    Substitui N queries de count por uma única query
       const rpcParams: any = {
@@ -844,7 +864,24 @@ const Pipeline = () => {
           rpcParams.p_responsavel_user_id = user.id;
         }
       }
-      const { data: countData, error: rpcError } = await supabase.rpc('get_pipeline_stage_counts', rpcParams);
+      // Com filtro de data, a contagem de cada coluna precisa respeitar o período:
+      // consulta por etapa (a RPC não recebe datas). Sem filtro, usa a RPC.
+      let countData: any = null;
+      let rpcError: any = null;
+      if (dateRange.from || dateRange.to) {
+        const counted = await Promise.all(stageIds.map(async (sid) => {
+          let cq: any = supabase.from('leads').select('id', { count: 'exact', head: true });
+          cq = applyDateFilter(applyStageFilter(applyBaseFilters(cq), sid));
+          const { count, error } = await cq;
+          if (error) rpcError = error;
+          return { stage_id: sid, lead_count: count || 0 };
+        }));
+        countData = counted;
+      } else {
+        const res = await supabase.rpc('get_pipeline_stage_counts', rpcParams);
+        countData = res.data;
+        rpcError = res.error;
+      }
       const countMap: Record<string, number> = {};
       if (!rpcError && countData && Array.isArray(countData)) {
         (countData || []).forEach((row: any) => {
@@ -865,6 +902,7 @@ const Pipeline = () => {
         let dataQ = supabase.from('leads').select('id,nome_lead,telefone_lead,email,stage,funnel_stage_id,funnel_id,position,avatar_url,responsavel,responsavel_user_id,valor,updated_at,created_at,source,descricao_negocio,duplicate_attempts_count,additional_data,status_reuniao,data_agendamento_reuniao,aguardando_resposta_desde').eq('organization_id', organizationId);
         dataQ = applyBaseFilters(dataQ) as any;
         dataQ = applyStageFilter(dataQ, stageId) as any;
+        dataQ = applyDateFilter(dataQ) as any;
         // A primeira coluna é a caixa de entrada do pipeline: nela, priorizamos
         // sempre os leads mais recentes. As demais continuam respeitando a ordem
         // manual definida por arrastar e soltar.
@@ -989,6 +1027,8 @@ const Pipeline = () => {
         query = query.is('funnel_id', null);
         query = query.eq('stage', stageId);
       }
+
+      query = applyCreatedAtRange(query, dateRange);
 
       const isFirstPipelineColumn = stageId === stages[0]?.id;
       const orderedQuery = isFirstPipelineColumn
@@ -1307,17 +1347,9 @@ const Pipeline = () => {
       result = result.filter(lead => lead.responsavel_user_id === responsibleFilter);
     }
 
-    if (dateRange.from || dateRange.to) {
-      result = result.filter(lead => {
-        const d = new Date(lead.created_at);
-        const fromOk = !dateRange.from || d >= dateRange.from;
-        const toOk = !dateRange.to || d <= new Date(dateRange.to.getTime() + 86400000);
-        return fromOk && toOk;
-      });
-    }
-
+    // O período já é aplicado no banco (dias de Brasília), então não filtra de novo aqui.
     return result;
-  }, [leadsWithFormattedDates, searchTerm, statusFilter, sourceFilter, responsibleFilter, dateRange, getResponsibleLabel, usingCustomFunnel]);
+  }, [leadsWithFormattedDates, searchTerm, statusFilter, sourceFilter, responsibleFilter, getResponsibleLabel, usingCustomFunnel]);
 
   // Etapas finais (ganho, perdido, descartado) não cobram tarefa.
   const finalStageIds = useMemo(() => new Set(
@@ -1325,6 +1357,75 @@ const Pipeline = () => {
       .filter((stage: any) => stage.stageData?.is_final || ['won', 'lost', 'discarded'].includes(stage.stageData?.stage_type))
       .map((stage) => stage.id)
   ), [stages]);
+
+  // Totais do período no banco (independentes da paginação): quantidade, valor e estados de atenção.
+  const periodSummaryQuery = useQuery({
+    queryKey: ['pipeline-period-summary', organizationId, user?.id, selectedFunnelId, canViewOrganizationLeads,
+      responsibleFilter, isDemo, dateRange.from?.getTime() ?? null, dateRange.to?.getTime() ?? null, teamMemberIds.join(',')],
+    queryFn: async () => {
+      if (!organizationId || !user?.id) return null;
+      const funnelResult = cachedFunnelResult as any;
+      const isCustom = funnelResult?.isCustom ?? false;
+      const funnel = selectedFunnelId
+        ? funnelResult?.allFunnels?.find((f: any) => f.id === selectedFunnelId) ?? funnelResult?.funnel
+        : funnelResult?.funnel;
+      const customStages: any[] = isCustom && funnel?.stages?.length ? funnel.stages : [];
+      const finalIds = new Set(
+        customStages
+          .filter((s: any) => s.is_final || ['won', 'lost', 'discarded'].includes(s.stage_type))
+          .map((s: any) => s.id),
+      );
+      const customStageIds = customStages.map((s: any) => s.id);
+
+      const rows: any[] = [];
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        let q: any = supabase
+          .from('leads')
+          .select('id, funnel_stage_id, stage, aguardando_resposta_desde, valor')
+          .eq('organization_id', organizationId);
+        if (!canViewOrganizationLeads) {
+          if (permissions.canViewTeamLeads && teamMemberIds.length > 0) q = q.in('responsavel_user_id', teamMemberIds);
+          else q = q.eq('responsavel_user_id', user.id);
+        }
+        if (responsibleFilter !== 'all') q = q.eq('responsavel_user_id', responsibleFilter);
+        if (isCustom && funnel) q = q.eq('funnel_id', funnel.id).in('funnel_stage_id', customStageIds);
+        else q = q.is('funnel_id', null).in('stage', DEFAULT_STAGES.map((s) => s.id));
+        q = applyCreatedAtRange(q, dateRange);
+        const { data, error } = await q.order('id', { ascending: true }).range(from, from + PAGE - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < PAGE) break;
+      }
+
+      const taskMap: Record<string, LeadOpenTask[]> = {};
+      const ids = rows.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 500) {
+        const { data, error } = await supabase.rpc('lead_open_tasks', { p_lead_ids: ids.slice(i, i + 500) });
+        if (error) throw error;
+        for (const t of (data || []) as any[]) (taskMap[t.lead_id] ??= []).push({ due_date: t.due_date });
+      }
+
+      const now = new Date();
+      const counts: Record<AttentionFilter, number> = { needs_reply: 0, overdue: 0, today: 0, no_task: 0 };
+      let value = 0;
+      for (const r of rows) {
+        value += Number(r.valor) || 0;
+        const stageId = isCustom ? r.funnel_stage_id : (r.stage || 'NOVO');
+        const kind = getLeadAttention({
+          waitingSince: r.aguardando_resposta_desde,
+          openTasks: taskMap[r.id],
+          isFinalStage: stageId ? finalIds.has(stageId) : false,
+          now,
+        }).kind;
+        if (kind !== 'normal') counts[kind as AttentionFilter] += 1;
+      }
+      return { total: rows.length, value, counts };
+    },
+    enabled: !isDemo && !!organizationId && !!user?.id && !permissions.loading && isReady && !!cachedFunnelResult,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
 
   // Estado de atenção de cada lead: responder > tarefa atrasada > tarefa hoje > sem tarefa.
   const attentionMap = useMemo(() => {
@@ -1377,16 +1478,28 @@ const Pipeline = () => {
     }
     return counts;
   }, [attentionMap]);
+  // Filtros feitos na tela (busca, etapa de status, origem) só valem para os leads carregados.
+  const hasClientFilters = !!searchTerm.trim() || statusFilter !== 'all' || sourceFilter !== 'all';
+  // Chips: sem filtros de tela, o número vem do período no banco.
+  const displayedAttentionCounts = !hasClientFilters && periodSummaryQuery.data
+    ? periodSummaryQuery.data.counts
+    : attentionCounts;
 
-  // Marcar somente o novo registro identificado explicitamente como duplicado.
-  // Não inferir por telefone/e-mail: isso também marcaria o lead original.
+  // Lead repetido: o sistema reaproveita o lead existente (mesma regra de telefone/e-mail) e conta
+  // cada nova entrada em duplicate_attempts_count. Marca o lead que recebeu a repetição.
+  // Também marca leads que já estão no sistema com o mesmo telefone (mesma regra do servidor).
   const duplicateLeadIds = useMemo(() => {
+    const repeatedPhone = findRepeatedPhoneLeadIds(leads);
     return new Set(
       filteredLeads
-        .filter((lead) => isLeadDuplicateRecord(lead.additional_data))
+        .filter((lead) =>
+          (lead.duplicate_attempts_count ?? 0) > 0 ||
+          isLeadDuplicateRecord(lead.additional_data) ||
+          repeatedPhone.has(lead.id),
+        )
         .map((lead) => lead.id),
     );
-  }, [filteredLeads]);
+  }, [leads, filteredLeads]);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     pauseRealtimeRef.current = true;
@@ -1918,11 +2031,17 @@ const Pipeline = () => {
   }
 
   // Resumo do cabeçalho (DESIGN.md: o número que importa no topo da página).
+  // Sem filtros de busca/status/origem (feitos na tela), o total vem do banco: já respeita período e responsável.
   let summaryLeadCount = 0;
   let summaryTotalValue = 0;
-  for (const stageLeads of leadsByStage.values()) {
-    summaryLeadCount += stageLeads.length;
-    for (const lead of stageLeads) summaryTotalValue += Number(lead.valor) || 0;
+  if (!hasClientFilters && periodSummaryQuery.data) {
+    summaryLeadCount = periodSummaryQuery.data.total;
+    summaryTotalValue = periodSummaryQuery.data.value;
+  } else {
+    for (const stageLeads of leadsByStage.values()) {
+      summaryLeadCount += stageLeads.length;
+      for (const lead of stageLeads) summaryTotalValue += Number(lead.valor) || 0;
+    }
   }
 
   return (
@@ -2179,7 +2298,7 @@ const Pipeline = () => {
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide" role="group" aria-label="Filtrar por atenção">
             {ATTENTION_FILTERS.map((filter) => {
               const active = attentionFilter === filter.kind;
-              const count = attentionCounts[filter.kind];
+              const count = displayedAttentionCounts[filter.kind];
               // Responder usa a cor de atenção e Atrasadas a de erro; as outras ficam neutras.
               const tone =
                 count > 0 && filter.kind === 'needs_reply'
@@ -2321,7 +2440,7 @@ const Pipeline = () => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1.5">
                           <span className="font-medium text-sm truncate">{lead.nome_lead || 'Sem nome'}</span>
-                          {isLeadDuplicateRecord(lead.additional_data) && (
+                          {duplicateLeadIds.has(lead.id) && (
                             <span
                               className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[9px] font-medium text-amber-700 flex-shrink-0"
                               title="Novo registro criado para um lead que já existia no CRM"
@@ -2500,7 +2619,7 @@ const Pipeline = () => {
                       />
                       <div className="w-[200px] min-w-0 flex items-center gap-1.5 pr-2">
                         <span className="font-medium truncate text-foreground">{lead.nome_lead || "Sem nome"}</span>
-                        {isLeadDuplicateRecord(lead.additional_data) && (
+                        {duplicateLeadIds.has(lead.id) && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[9px] font-medium text-amber-700 flex-shrink-0"
                             title="Novo registro criado para um lead que já existia no CRM"

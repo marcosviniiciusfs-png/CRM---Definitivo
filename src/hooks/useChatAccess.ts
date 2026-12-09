@@ -25,8 +25,8 @@ export function useChatAccess(): { canAccessChat: boolean; loading: boolean } {
   // 1) Owner / admin / superadmin
   if (hasFullAccess) return { canAccessChat: true, loading: false };
 
-  // 2) Cargo customizado libera explicitamente
-  if (permissions.canViewChat) return { canAccessChat: true, loading: false };
+  // 2) Cargo customizado libera explicitamente (ver chat ou enviar mensagens pelo número conectado)
+  if (permissions.canViewChat || permissions.canSendMessages) return { canAccessChat: true, loading: false };
 
   // Enquanto as atribuicoes ainda carregam, esperamos antes de decidir
   // para nao oscilar entre denied/allowed.

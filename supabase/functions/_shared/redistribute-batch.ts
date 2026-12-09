@@ -258,15 +258,26 @@ export async function redistributeBatch(
         responsavel_user_id: agentId,
         responsavel: agent.full_name || agent.email,
       };
-      if (config.funnel_id) {
-        update.funnel_id = config.funnel_id;
-        const stageId = config.funnel_stage_id || firstStages.get(config.funnel_id);
-        if (stageId) update.funnel_stage_id = stageId;
+      // Leads que já estão no funil da roleta mantêm a etapa atual; só quem vem de outro funil
+      // entra na etapa inicial do funil de destino.
+      const sameFunnelIds = items
+        .filter((i: { funnel_id?: string | null }) => !config.funnel_id || i.funnel_id === config.funnel_id)
+        .map((i: { id: string }) => i.id);
+      const otherFunnelIds = items
+        .filter((i: { funnel_id?: string | null }) => config.funnel_id && i.funnel_id !== config.funnel_id)
+        .map((i: { id: string }) => i.id);
+      let updateError: { message: string } | null = null;
+      if (sameFunnelIds.length > 0) {
+        const { error } = await supabase.from('leads').update(update).in('id', sameFunnelIds);
+        updateError = error;
       }
-      const { error: updateError } = await supabase
-        .from('leads')
-        .update(update)
-        .in('id', leadIds);
+      if (!updateError && otherFunnelIds.length > 0) {
+        const moveUpdate: Record<string, any> = { ...update, funnel_id: config.funnel_id };
+        const stageId = config.funnel_stage_id || firstStages.get(config.funnel_id);
+        if (stageId) moveUpdate.funnel_stage_id = stageId;
+        const { error } = await supabase.from('leads').update(moveUpdate).in('id', otherFunnelIds);
+        updateError = error;
+      }
       if (updateError) {
         errors.push(`Update batch (${leadIds.length} leads): ${updateError.message}`);
         continue;
@@ -396,6 +407,17 @@ async function getAvailableAgentsFast(supabase: any, organization_id: string, el
   }
 
   // deno-lint-ignore no-explicit-any
+  // Quem saiu da organização (membro inativo ou sem vínculo) não recebe leads, mesmo que ainda
+  // tenha configuração de roleta antiga (agent_distribution_settings / eligible_agents).
+  const { data: activeMembers } = await supabase
+    .from('organization_members')
+    .select('user_id')
+    .eq('organization_id', organization_id)
+    .eq('is_active', true)
+    .in('user_id', settings.map((s: any) => s.user_id));
+  const activeMemberIds = new Set((activeMembers || []).map((m: any) => m.user_id));
+  settings = settings.filter((s: any) => activeMemberIds.has(s.user_id));
+
   const userIds = settings.map((s: any) => s.user_id);
   const [profilesResult, membersResult] = await Promise.all([
     supabase.from('profiles').select('user_id, full_name').in('user_id', userIds),

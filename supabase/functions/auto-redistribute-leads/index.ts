@@ -138,11 +138,16 @@ serve(async (req) => {
         .eq('direcao', 'SAIDA')
         .gte('data_hora', historySince);
 
+      // Só a primeira etapa (Novo Lead) de cada funil entra na roleta. Leads que o responsável
+      // já avançou (Qualificação, Agendamento etc.) ficam com ele.
+      const firstStageIds = await getFirstStageIds(supabase, config.organization_id);
+
       const leadsToRedistribute = withoutActivity
         .filter((id) => {
           const row = latestByLead.get(id)!;
           const lead: any = leadById.get(id);
           if (!lead) return false;
+          if (!lead.funnel_stage_id || !firstStageIds.has(lead.funnel_stage_id)) return false;
           if (lead.responsavel_user_id !== row.to_user_id) return false;
           if (lead.funnel_stage_id && closedStageIds.has(lead.funnel_stage_id)) return false;
           if (new Date(lead.updated_at).getTime() > new Date(row.created_at).getTime() + 5 * 60 * 1000) return false;
@@ -217,35 +222,20 @@ serve(async (req) => {
 
     for (const orgId of uniqueOrgIds) {
       try {
-        // Buscar IDs de stages won/lost desta org (não devem ser redistribuídos).
-        // Org-scoped via JOIN em sales_funnels.organization_id.
-        const { data: closedStages, error: stagesErr } = await supabase
-          .from('funnel_stages')
-          .select('id, sales_funnels!inner(organization_id)')
-          .eq('sales_funnels.organization_id', orgId)
-          .in('stage_type', ['won', 'lost']);
-        if (stagesErr) {
-          console.error(`❌ [PHASE 2] Org ${orgId}: erro ao buscar stages won/lost, pulando:`, stagesErr);
-          continue;
-        }
-        const closedStageIds = (closedStages || []).map((s: { id: string }) => s.id);
+        // Só leads na primeira etapa (Novo Lead) de cada funil entram na roleta.
+        const firstStageIds = await getFirstStageIds(supabase, orgId);
+        if (firstStageIds.size === 0) continue;
 
-        // Buscar leads sem dono que NÃO estejam em won/lost (limitado para evitar timeout).
-        // Filtro 3VL-safe: stage NULL é tratado como "ativo" (incluído) via .or().
-        let query = supabase
+        // Buscar leads sem dono que estejam na primeira etapa de algum funil.
+        const { data: unassignedLeads } = await supabase
           .from('leads')
           .select('id')
           .eq('organization_id', orgId)
           .is('responsavel_user_id', null)
+          .in('funnel_stage_id', [...firstStageIds])
           .gte('created_at', unassignedSince)
           .order('created_at', { ascending: true })
           .limit(UNASSIGNED_LIMIT);
-        if (closedStageIds.length > 0) {
-          query = query.or(
-            `funnel_stage_id.is.null,funnel_stage_id.not.in.(${closedStageIds.join(',')})`
-          );
-        }
-        const { data: unassignedLeads } = await query;
 
         if (!unassignedLeads || unassignedLeads.length === 0) continue;
 
@@ -306,3 +296,25 @@ serve(async (req) => {
     );
   }
 });
+
+/**
+ * IDs das etapas que podem receber distribuição automática: a primeira etapa ativa (menor position,
+ * fora de ganho/perdido) de cada funil da organização. Na prática, "Novo Lead".
+ */
+async function getFirstStageIds(supabase: any, organizationId: string): Promise<Set<string>> {
+  const { data: stages, error } = await supabase
+    .from('funnel_stages')
+    .select('id, funnel_id, position, sales_funnels!inner(organization_id)')
+    .eq('sales_funnels.organization_id', organizationId)
+    .not('stage_type', 'in', '("won","lost")')
+    .order('position', { ascending: true });
+  if (error) {
+    console.error(`❌ Erro ao buscar primeira etapa da org ${organizationId}:`, error);
+    return new Set();
+  }
+  const firstByFunnel = new Map<string, string>();
+  for (const stage of stages || []) {
+    if (!firstByFunnel.has(stage.funnel_id)) firstByFunnel.set(stage.funnel_id, stage.id);
+  }
+  return new Set(firstByFunnel.values());
+}

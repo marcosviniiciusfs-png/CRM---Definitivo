@@ -91,7 +91,7 @@ const DISTRIBUTION_METHOD_TOOLTIPS: Record<string, string> = {
   round_robin:
     "Rodízio: cada novo lead vai para o próximo colaborador da lista, e todos os elegíveis recebem a mesma quantidade.",
   weighted:
-    "Por prioridade: colaboradores com maior peso recebem proporcionalmente mais leads. Configure o peso de cada colaborador nas configurações de colaborador.",
+    "Por porcentagem: rodízio entre os colaboradores. Quem tem percentual maior recebe proporcionalmente mais leads ao longo do dia, sem blocos seguidos.",
   load_based:
     "Por carga: o lead vai para o colaborador com menos leads ativos no momento, equilibrando a carga de trabalho.",
   random:

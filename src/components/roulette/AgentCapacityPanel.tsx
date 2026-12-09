@@ -24,22 +24,24 @@ function getStatus(agent: AgentInfo): { label: string; dot: string } {
   return { label: "Online", dot: "bg-emerald-500" };
 }
 
-export function AgentCapacityPanel() {
+export function AgentCapacityPanel({ agentIds }: { agentIds?: string[] }) {
   const { organizationId } = useOrganization();
   const queryClient = useQueryClient();
   const [showSettings, setShowSettings] = useState(false);
 
   const { data: agents = [] } = useQuery({
-    queryKey: ["roulette-agent-capacity", organizationId],
+    queryKey: ["roulette-agent-capacity", organizationId, agentIds],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data: settings } = await supabase
         .from("agent_distribution_settings")
         .select("user_id, max_capacity, is_paused, capacity_enabled, priority_weight, pause_until")
         .eq("organization_id", organizationId);
-      if (!settings?.length) return [];
+      // Mostra só os colaboradores desta roleta, quando informado.
+      const scoped = agentIds ? (settings || []).filter(s => agentIds.includes(s.user_id)) : (settings || []);
+      if (!scoped.length) return [];
 
-      const userIds = settings.map(s => s.user_id);
+      const userIds = scoped.map(s => s.user_id);
       const [profilesRes, membersRes, leadsRes] = await Promise.all([
         supabase.from("profiles").select("user_id, full_name").in("user_id", userIds),
         supabase
@@ -60,7 +62,7 @@ export function AgentCapacityPanel() {
         loadCounts.set(row.responsavel_user_id, (loadCounts.get(row.responsavel_user_id) || 0) + 1);
       }
 
-      return settings.map(s => {
+      return scoped.map(s => {
         const profileName = profileMap.get(s.user_id);
         const member = memberMap.get(s.user_id);
         const resolvedName =
