@@ -10,6 +10,7 @@ import { LeadCard } from "@/components/LeadCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Settings2, Search, Plus, Download, Upload, CalendarIcon, Users, Shield, LayoutGrid, List, Check, Lock, Unlock, Pencil, MoreVertical, MoreHorizontal, SlidersHorizontal, X, ArrowRight, UserCog, MessageSquarePlus, Trash2, Filter, Copy } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -206,6 +207,9 @@ const Pipeline = () => {
   // States for features migrated from Leads page
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showExportStageDialog, setShowExportStageDialog] = useState(false);
+  const [exportStageId, setExportStageId] = useState<string | null>(null);
+  const [exportingStage, setExportingStage] = useState(false);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
@@ -755,6 +759,81 @@ const Pipeline = () => {
       console.error("Erro ao exportar:", err);
       toastUI({ title: "Não foi possível exportar", description: "Não foi possível gerar o arquivo Excel. Tente novamente.", variant: "destructive" });
     });
+  };
+
+  // Exporta todos os leads de uma etapa, buscando no banco em páginas de 1000.
+  // Diferente de handleExportCSV (que usa só os leads carregados na tela),
+  // aqui o arquivo traz a etapa inteira, respeitando permissões, funil, período e responsável.
+  const handleExportStage = async (stageId: string) => {
+    if (!organizationId || !user?.id) return;
+    const funnelResult = cachedFunnelResult as any;
+    const isCustom = usingCustomFunnel;
+    const funnel = selectedFunnelId
+      ? funnelResult?.allFunnels?.find((f: any) => f.id === selectedFunnelId) ?? funnelResult?.funnel
+      : funnelResult?.funnel;
+    const stageTitle = stages.find((s: any) => s.id === stageId)?.title ?? "";
+
+    setExportingStage(true);
+    try {
+      const XLSX = await import("xlsx");
+      const rows: any[] = [];
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        let q: any = supabase
+          .from("leads")
+          .select("id, nome_lead, email, telefone_lead, responsavel_user_id, source, valor, created_at")
+          .eq("organization_id", organizationId);
+        if (!canViewOrganizationLeads) {
+          if (permissions.canViewTeamLeads && teamMemberIds.length > 0) q = q.in("responsavel_user_id", teamMemberIds);
+          else q = q.eq("responsavel_user_id", user.id);
+        }
+        if (responsibleFilter !== "all") q = q.eq("responsavel_user_id", responsibleFilter);
+        if (isCustom && funnel) q = q.eq("funnel_id", funnel.id).eq("funnel_stage_id", stageId);
+        else q = q.is("funnel_id", null).eq("stage", stageId);
+        q = applyCreatedAtRange(q, dateRange);
+        const { data, error } = await q.order("id", { ascending: true }).range(from, from + PAGE - 1);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < PAGE) break;
+      }
+
+      if (rows.length === 0) {
+        toastUI({ title: "Nenhum lead nesta etapa", description: "Nenhum lead neste filtro." });
+        return;
+      }
+
+      const data = rows.map((lead) => ({
+        "Nome": lead.nome_lead || "",
+        "Email": lead.email || "",
+        "Telefone": lead.telefone_lead || "",
+        "Responsável": getResponsibleLabel(lead as Lead),
+        "Etapa": stageTitle,
+        "Origem": lead.source || "",
+        "Valor (R$)": lead.valor ? parseFloat(String(lead.valor)) : 0,
+        "Criado em": format(new Date(lead.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR }),
+      }));
+
+      const worksheet = XLSX.utils.json_to_sheet(data);
+      worksheet["!cols"] = [
+        { wch: 30 }, { wch: 30 }, { wch: 18 }, { wch: 25 },
+        { wch: 18 }, { wch: 15 }, { wch: 15 }, { wch: 20 },
+      ];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Leads");
+      const slug = stageTitle.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase();
+      XLSX.writeFile(workbook, `etapa_${slug || "leads"}_${format(new Date(), "yyyy-MM-dd")}.xlsx`);
+
+      toastUI({
+        title: "Exportação concluída",
+        description: `${rows.length} ${rows.length === 1 ? "lead exportado" : "leads exportados"}.`,
+      });
+      setShowExportStageDialog(false);
+    } catch (err) {
+      console.error("Erro ao exportar etapa:", err);
+      toastUI({ title: "Não foi possível exportar a etapa", description: "Tente novamente.", variant: "destructive" });
+    } finally {
+      setExportingStage(false);
+    }
   };
 
   // Funnel order is shared organization state. Always revalidate it when the
@@ -2105,6 +2184,10 @@ const Pipeline = () => {
                         <Upload className="h-4 w-4 mr-2" />
                         Exportar
                       </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => { setExportStageId(null); setShowExportStageDialog(true); }}>
+                        <Upload className="h-4 w-4 mr-2" />
+                        Exportar etapa
+                      </DropdownMenuItem>
                       {canViewOrganizationLeads && (
                         <DropdownMenuItem onClick={() => setShowImportModal(true)}>
                           <Download className="h-4 w-4 mr-2" />
@@ -2151,6 +2234,10 @@ const Pipeline = () => {
                       <DropdownMenuItem onClick={handleExportCSV}>
                         <Upload className="h-4 w-4 mr-2" />
                         Exportar
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => { setExportStageId(null); setShowExportStageDialog(true); }}>
+                        <Upload className="h-4 w-4 mr-2" />
+                        Exportar etapa
                       </DropdownMenuItem>
                       {canViewOrganizationLeads && (
                         <DropdownMenuItem onClick={() => setShowImportModal(true)}>
@@ -2947,6 +3034,38 @@ const Pipeline = () => {
           />
         </Suspense>
       )}
+
+      <Dialog open={showExportStageDialog} onOpenChange={(open) => { if (!exportingStage) setShowExportStageDialog(open); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Exportar etapa</DialogTitle>
+            <DialogDescription>
+              Baixa todos os leads da etapa escolhida, com o período e o responsável filtrados na tela.
+            </DialogDescription>
+          </DialogHeader>
+          <Select value={exportStageId ?? undefined} onValueChange={setExportStageId}>
+            <SelectTrigger>
+              <SelectValue placeholder="Escolha a etapa" />
+            </SelectTrigger>
+            <SelectContent>
+              {stages.map((stage: any) => (
+                <SelectItem key={stage.id} value={stage.id}>{stage.title}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowExportStageDialog(false)} disabled={exportingStage}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={!exportStageId || exportingStage}
+              onClick={() => exportStageId && handleExportStage(exportStageId)}
+            >
+              {exportingStage ? "Exportando..." : "Exportar leads"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {showImportModal && (
         <Suspense fallback={null}>

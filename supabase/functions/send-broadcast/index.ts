@@ -19,6 +19,12 @@ interface SendBroadcastRequest {
   batch_size?: number;
 }
 
+const DEFAULT_BATCH_SIZE = 10;
+const MAX_BATCH_SIZE = 20;
+// Se o WhatsApp recusar envios seguidos (desconectado, bloqueado ou número inválido em série),
+// para o lote. Continuar só aumentaria o risco de bloqueio do número.
+const MAX_CONSECUTIVE_ERRORS = 5;
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -27,9 +33,11 @@ serve(async (req) => {
   try {
     const { broadcast_id, batch_size = 50 }: SendBroadcastRequest = await req
       .json();
+    // Lotes pequenos mantêm cada chamada curta (abaixo do limite de tempo da função)
+    // e deixam o cliente checar o estado entre um lote e outro.
     const normalizedBatchSize = Number.isInteger(batch_size)
-      ? Math.min(Math.max(batch_size, 1), 50)
-      : 50;
+      ? Math.min(Math.max(batch_size, 1), MAX_BATCH_SIZE)
+      : DEFAULT_BATCH_SIZE;
 
     if (!broadcast_id) {
       return new Response(
@@ -169,9 +177,12 @@ serve(async (req) => {
     // Process each contact
     let sentCount = 0;
     let errorCount = 0;
+    let consecutiveErrors = 0;
+    let stoppedByErrors = false;
 
     for (let i = 0; i < contacts.length; i++) {
       const contact = contacts[i];
+      const errorsBeforeContact = errorCount;
 
       // Replace template variables
       const messageText = broadcast.message_text
@@ -246,6 +257,9 @@ serve(async (req) => {
         errorCount++;
       }
 
+      // Conta falhas seguidas de envio (inválidos não entram: são problema do número, não do canal)
+      consecutiveErrors = errorCount > errorsBeforeContact ? consecutiveErrors + 1 : 0;
+
       // Update broadcast counters after each contact
       await supabase
         .from("broadcasts")
@@ -256,10 +270,33 @@ serve(async (req) => {
         })
         .eq("id", broadcast_id);
 
-      // Delay between sends (except last contact in batch)
-      if (i < contacts.length - 1) {
-        await new Promise((r) => setTimeout(r, broadcast.delay_seconds * 1000));
+      if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        stoppedByErrors = true;
+        break;
       }
+
+      // Intervalo com variação de até 50% para não parecer disparo automático e constante.
+      // Os contatos que sobraram continuam pendentes e seguem no próximo lote.
+      if (i < contacts.length - 1) {
+        const baseMs = broadcast.delay_seconds * 1000;
+        await new Promise((r) => setTimeout(r, baseMs + Math.random() * baseMs * 0.5));
+      }
+    }
+
+    if (stoppedByErrors) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error:
+            `Envio pausado após ${MAX_CONSECUTIVE_ERRORS} falhas seguidas. Confira se o WhatsApp está conectado e retome a transmissão.`,
+          sent: sentCount,
+          errors: errorCount,
+        }),
+        {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        },
+      );
     }
 
     // Check if there are more pending contacts

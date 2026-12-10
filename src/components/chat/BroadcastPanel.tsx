@@ -32,6 +32,19 @@ interface BroadcastPanelProps {
 
 type View = "list" | "create" | "detail";
 
+// Limites de envio: lotes curtos mantêm cada chamada rápida; o teto protege o número do WhatsApp.
+const MAX_BROADCAST_CONTACTS = 1000;
+const BROADCAST_BATCH_SIZE = 10;
+
+// Tempo médio por envio: intervalo + variação média de 25% + ~1s de rede.
+function estimateDurationLabel(count: number, delaySeconds: number): string {
+  const totalMin = Math.max(1, Math.ceil((count * (delaySeconds * 1.25 + 1)) / 60));
+  if (totalMin < 60) return `${totalMin} min`;
+  const hours = Math.floor(totalMin / 60);
+  const minutes = totalMin % 60;
+  return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+}
+
 const STATUS_BADGE: Record<Broadcast["status"], { label: string; cls: string }> = {
   draft: { label: "Rascunho", cls: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400" },
   sending: { label: "Enviando...", cls: "bg-blue-100 text-blue-600 dark:bg-blue-900 dark:text-blue-400 animate-pulse" },
@@ -208,8 +221,12 @@ export function BroadcastPanel({ organizationId, leads, userId }: BroadcastPanel
       toast({ title: "Erro", description: "Selecione ao menos 1 contato", variant: "destructive" });
       return;
     }
-    if (selectedLeadIds.size > 500) {
-      toast({ title: "Erro", description: "Máximo de 500 contatos", variant: "destructive" });
+    if (selectedLeadIds.size > MAX_BROADCAST_CONTACTS) {
+      toast({
+        title: "Erro",
+        description: `Máximo de ${MAX_BROADCAST_CONTACTS} contatos por transmissão. Divida a lista em mais de uma transmissão.`,
+        variant: "destructive",
+      });
       return;
     }
     if (messageText.length > 4096) {
@@ -261,7 +278,10 @@ export function BroadcastPanel({ organizationId, leads, userId }: BroadcastPanel
       return;
     }
 
-    toast({ title: "Transmissão criada", description: `${contactsRows.length} contatos na fila` });
+    toast({
+      title: "Transmissão criada",
+      description: `${contactsRows.length} ${contactsRows.length === 1 ? "contato na fila" : "contatos na fila"}. Tempo estimado: ${estimateDurationLabel(contactsRows.length, delaySeconds)}. Mantenha esta tela aberta até terminar.`,
+    });
 
     setSelectedBroadcastId(broadcastData.id);
     setView("detail");
@@ -297,7 +317,7 @@ export function BroadcastPanel({ organizationId, leads, userId }: BroadcastPanel
     while (hasMore && !cancelRef.current) {
       try {
         const { data, error } = await supabase.functions.invoke("send-broadcast", {
-          body: { broadcast_id: broadcastId, batch_size: 50 },
+          body: { broadcast_id: broadcastId, batch_size: BROADCAST_BATCH_SIZE },
         });
 
         if (error || !data?.success) {
@@ -534,7 +554,6 @@ export function BroadcastPanel({ organizationId, leads, userId }: BroadcastPanel
                 value={delaySeconds}
                 onChange={(e) => setDelaySeconds(Number(e.target.value))}
               >
-                <option value={2}>2s entre envios</option>
                 <option value={3}>3s entre envios</option>
                 <option value={5}>5s entre envios</option>
                 <option value={10}>10s entre envios</option>
