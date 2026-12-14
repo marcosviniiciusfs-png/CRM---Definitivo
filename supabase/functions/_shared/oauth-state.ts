@@ -40,7 +40,7 @@ async function getSigningKey(): Promise<CryptoKey> {
 }
 
 export function getAllowedFrontendOrigin(candidate?: string | null): string {
-  const siteUrl = Deno.env.get('SITE_URL') || 'https://www.kairozcrm.com.br'
+  const siteUrl = Deno.env.get('SITE_URL') || 'https://www.scalecota.com'
   const configured = (Deno.env.get('OAUTH_ALLOWED_ORIGINS') ?? '')
     .split(',')
     .map(value => value.trim())
@@ -55,7 +55,7 @@ export function getAllowedFrontendOrigin(candidate?: string | null): string {
     }
   }
 
-  const fallback = normalize(siteUrl) || 'https://www.kairozcrm.com.br'
+  const fallback = normalize(siteUrl) || 'https://www.scalecota.com'
   const configuredOrigins = configured
     .map(normalize)
     .filter((origin): origin is string => Boolean(origin))

@@ -11,7 +11,7 @@ export function MigrationMaintenance() {
           Atualização programada
         </p>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-          O Kairoz CRM está em manutenção
+          O ScaleCota CRM está em manutenção
         </h1>
         <p className="mt-5 text-base leading-7 text-slate-300">
           Estamos migrando nossa infraestrutura com segurança. O acesso será

@@ -310,7 +310,7 @@ function ConfigureDialog({
                       <summary className="cursor-pointer font-medium text-foreground">Como gerar o token (usuário do sistema)</summary>
                       <ol className="mt-2 list-decimal space-y-1 pl-4">
                         <li>Abra o Business Manager (business.facebook.com) › Configurações do negócio › Usuários › Usuários do sistema.</li>
-                        <li>Clique em Adicionar, dê um nome (por exemplo, KairoZ) e escolha a função de funcionário.</li>
+                        <li>Clique em Adicionar, dê um nome (por exemplo, ScaleCota) e escolha a função de funcionário.</li>
                         <li>Em Atribuir ativos, escolha Contas de anúncios, marque as contas e dê a permissão Ver desempenho.</li>
                         <li>Clique em Gerar novo token, escolha um app do seu negócio, marque só a permissão <span className="font-mono">ads_read</span> e a validade Nunca.</li>
                         <li>Copie o token e cole aqui. Depois toque em Testar conexão.</li>

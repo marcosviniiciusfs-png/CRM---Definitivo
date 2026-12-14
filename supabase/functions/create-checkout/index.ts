@@ -12,9 +12,9 @@ const logStep = (step: string, details?: any) => {
 };
 
 const PLANS: Record<string, { price: number; maxCollaborators: number; title: string }> = {
-  star: { price: 47.99, maxCollaborators: 5, title: "Kairoz Star" },
-  pro: { price: 197.99, maxCollaborators: 15, title: "Kairoz Pro" },
-  elite: { price: 499.00, maxCollaborators: 30, title: "Kairoz Elite" },
+  star: { price: 47.99, maxCollaborators: 5, title: "ScaleCota Star" },
+  pro: { price: 197.99, maxCollaborators: 15, title: "ScaleCota Pro" },
+  elite: { price: 499.00, maxCollaborators: 30, title: "ScaleCota Elite" },
 };
 
 const EXTRA_COLLABORATOR_PRICE = 25.00;

@@ -69,7 +69,7 @@ export function goalPace(achieved: number, target: number, isoToday: string) {
 }
 
 export const ACHIEVEMENTS: Record<string, { label: string; description: string }> = {
-  primeira_venda: { label: "Primeira venda", description: "Fechou a primeira venda no KairoZ." },
+  primeira_venda: { label: "Primeira venda", description: "Fechou a primeira venda no ScaleCota." },
   cinco_vendas_mes: { label: "5 vendas no mês", description: "Fechou 5 vendas num mesmo mês." },
   dez_reunioes_mes: { label: "10 reuniões no mês", description: "Fez 10 reuniões num mesmo mês." },
   resposta_relampago: { label: "Resposta relâmpago", description: "Respondeu 20 leads em até 5 minutos numa semana." },

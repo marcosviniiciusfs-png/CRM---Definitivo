@@ -213,7 +213,7 @@ export function LeadDistributionConfig() {
                     Leads novos (qualquer origem)
                   </Label>
                   <p className="text-sm text-muted-foreground">
-                    Distribui quando um lead entra no KairoZ.
+                    Distribui quando um lead entra no ScaleCota.
                   </p>
                 </div>
               </div>

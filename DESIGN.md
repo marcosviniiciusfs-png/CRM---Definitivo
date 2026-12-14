@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: KairoZ
+name: ScaleCota
 description: "CRM de vendas para equipes que atendem pelo WhatsApp. A tela é quase toda neutra: fundo cinza muito claro (#F7F7F8), superfícies brancas, texto quase preto (#18181B) e bordas finas. O vermelho da marca (#E02932) é escasso de propósito: logo, o único botão principal de cada tela, o ícone do item ativo no menu e o contador de não lidas. Erro usa outro vermelho (#B42318), sempre com ícone. As etapas do funil aparecem só como um ponto de 8 px. Números usam dígitos tabulares. Tema escuro com neutros levemente azulados, nunca preto puro."
 
 colors:
@@ -248,13 +248,13 @@ components:
     rounded: "{rounded.pill}"
 ---
 
-# KairoZ: design system
+# ScaleCota: design system
 
-Protótipo visual com as seis telas (diagnóstico, fundamentos, funil claro e escuro, dashboard e celular): artefato privado "KairoZ: redesenho visual" no claude.ai.
+Protótipo visual com as seis telas (diagnóstico, fundamentos, funil claro e escuro, dashboard e celular): artefato privado "ScaleCota: redesenho visual" no claude.ai.
 
 ## Overview
 
-O KairoZ é uma ferramenta de trabalho: o vendedor abre de manhã e fecha à noite. A interface precisa sumir e deixar aparecer o que pede ação: quem está esperando resposta, que tarefa atrasou, qual lead vale mais.
+O ScaleCota é uma ferramenta de trabalho: o vendedor abre de manhã e fecha à noite. A interface precisa sumir e deixar aparecer o que pede ação: quem está esperando resposta, que tarefa atrasou, qual lead vale mais.
 
 A identidade sai da tela de login: preto, branco e o vermelho do logo. Os neutros fazem quase todo o trabalho. O vermelho marca a marca e a ação principal, e só. Quanto menos ele aparece, mais pesa quando aparece.
 

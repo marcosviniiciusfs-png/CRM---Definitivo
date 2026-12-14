@@ -490,10 +490,10 @@ export const FacebookLeadsConnection = ({ organizationId }: FacebookLeadsConnect
             <li>No Gerenciador de Negócios, abra Configurações do negócio &gt; Usuários &gt; Usuários do sistema e crie um usuário com função Admin.</li>
             <li>Em Atribuir ativos, dê controle total da página e acesso à conta de anúncios.</li>
             <li>
-              Clique em Gerar novo token, escolha o app do KairoZ, validade Nunca e marque as permissões:{' '}
+              Clique em Gerar novo token, escolha o app do ScaleCota, validade Nunca e marque as permissões:{' '}
               <code className="text-xs">leads_retrieval, pages_show_list, pages_manage_metadata, pages_read_engagement, ads_read, business_management</code>.
             </li>
-            <li>Copie o token e cole abaixo. Se o app do KairoZ não aparecer na lista, fale com o suporte.</li>
+            <li>Copie o token e cole abaixo. Se o app do ScaleCota não aparecer na lista, fale com o suporte.</li>
           </ol>
           <div className="space-y-2">
             <Label htmlFor="system-user-token">Token de usuário de sistema</Label>

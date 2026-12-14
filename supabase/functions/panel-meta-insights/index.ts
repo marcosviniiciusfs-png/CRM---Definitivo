@@ -207,7 +207,7 @@ async function handleInsights(req: Request, supabase: Supabase, body: Record<str
   const { token, accounts } = await resolveCredential(supabase, settings);
   if (!token) {
     return json({
-      error: "O painel está ligado, mas não há token da Meta para ele. Peça ao administrador do KairoZ para configurar.",
+      error: "O painel está ligado, mas não há token da Meta para ele. Peça ao administrador do ScaleCota para configurar.",
       errorCode: "PANEL_TOKEN_MISSING",
     });
   }
@@ -261,7 +261,7 @@ async function handleInsights(req: Request, supabase: Supabase, body: Record<str
       if (cached) return json({ ...cached.payload, cached: true, stale: true, warning: "A Meta não respondeu agora. Os números são da última leitura." });
       return json({
         error: tokenProblem
-          ? "A Meta recusou o token do painel. Peça ao administrador do KairoZ para trocar o token."
+          ? "A Meta recusou o token do painel. Peça ao administrador do ScaleCota para trocar o token."
           : `A Meta não respondeu agora: ${error.message}`,
         errorCode: tokenProblem ? "PANEL_TOKEN_INVALID" : "META_UNAVAILABLE",
       });

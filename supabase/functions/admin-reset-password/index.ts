@@ -44,7 +44,7 @@ Deno.serve(async (req: Request) => {
     if (!userId || !userEmail) return errorResp("userId e userEmail são obrigatórios");
 
     // Gerar link de reset
-    const siteUrl = Deno.env.get("SITE_URL") || "https://kairozcrm.com.br";
+    const siteUrl = Deno.env.get("SITE_URL") || "https://www.scalecota.com";
     const { data: resetData, error: resetError } = await adminClient.auth.admin.generateLink({
       type: "recovery",
       email: userEmail,
@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
         "Authorization": `Bearer ${resendApiKey}`,
       },
       body: JSON.stringify({
-        from: "CRM Kairoz <noreply@kairozspace.com.br>",
+        from: "ScaleCota CRM <noreply@scalecota.com>",
         to: [userEmail],
         subject: "Redefinição de Senha - Solicitado pelo Administrador",
         html: `

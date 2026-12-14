@@ -353,7 +353,7 @@ export function SalesLeaderboard({
 
         {/* Bottom Info */}
         <div className="flex items-center justify-end gap-2 text-xs text-indigo-400/40 pt-2">
-          <span>© Ranking KairoZ em tempo real</span>
+          <span>© Ranking ScaleCota em tempo real</span>
         </div>
       </div>
     </div>

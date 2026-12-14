@@ -93,7 +93,7 @@ export function RedistributeBatchDialog({
                 <Label htmlFor="auto" className="flex-1 cursor-pointer">
                   <div className="font-medium">Automático</div>
                   <div className="text-sm text-muted-foreground">
-                    O KairoZ escolhe a melhor roleta para cada lead.
+                    O ScaleCota escolhe a melhor roleta para cada lead.
                   </div>
                 </Label>
               </div>

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Menu, X } from "lucide-react";
-import kairozLogo from "@/assets/kairoz-logo-red.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 const LandingNavbar = () => {
   const navigate = useNavigate();
@@ -29,7 +29,7 @@ const LandingNavbar = () => {
         }`}
     >
       <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-        <img src={kairozLogo} alt="KairoZ" className="h-8 md:h-10 object-contain" />
+        <BrandLogo className="h-8 md:h-10" />
 
         {/* Desktop */}
         <div className="hidden md:flex items-center gap-6">

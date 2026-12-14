@@ -25,7 +25,7 @@ import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis,
   Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid, Legend
 } from "recharts";
-import kairozLogo from "@/assets/kairoz-logo-full-new.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 interface User {
   id: string;
@@ -436,7 +436,7 @@ export default function AdminDashboard() {
       <header className="sticky top-0 z-50 bg-white border-b border-gray-200 px-6">
         <div className="max-w-[1400px] mx-auto flex items-center justify-between h-16">
           <div className="flex items-center gap-3">
-            <img src={kairozLogo} alt="Kairoz" className="h-8" />
+            <BrandLogo background="light" className="h-7" />
             <Badge className="bg-gray-900 text-white hover:bg-gray-900 text-xs">Admin</Badge>
           </div>
           <div className="flex items-center gap-3">

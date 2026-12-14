@@ -46,7 +46,7 @@ export function evaluateSystemUserToken(
   if (String(data.app_id ?? '') !== String(expectedAppId)) {
     return {
       ok: false,
-      error: 'O token foi gerado para outro app. Gere o token escolhendo o app do KairoZ no usuário de sistema.',
+      error: 'O token foi gerado para outro app. Gere o token escolhendo o app do ScaleCota no usuário de sistema.',
     };
   }
   if (data.type && data.type !== 'USER' && data.type !== 'SYSTEM_USER') {

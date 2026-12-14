@@ -23,7 +23,7 @@ interface HeroProps {
   className?: string;
 }
 
-/* Red-tinted shader matching Kairoz CRM theme */
+/* Red-tinted shader matching ScaleCota CRM theme */
 const kairozShaderSource = `#version 300 es
 precision highp float;
 out vec4 O;
