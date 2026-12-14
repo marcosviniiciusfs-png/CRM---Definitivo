@@ -412,7 +412,7 @@ function DemoOrganizationProvider({ children }: { children: ReactNode }) {
     role: "owner",
     organizations: {
       id: demoOrganizationId,
-      name: "KairoZ Demo",
+      name: "ScaleCota Demo",
     },
   }];
 

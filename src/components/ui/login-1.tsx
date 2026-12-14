@@ -2,19 +2,15 @@ import { useState } from "react";
 import { Loader2, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 interface Login1Props {
-  logo: {
-    src: string;
-    alt: string;
-  };
   onLogin: (email: string, password: string) => Promise<void>;
   onForgotPassword: (email: string) => Promise<void>;
   loading?: boolean;
 }
 
 const Login1 = ({
-  logo,
   onLogin,
   onForgotPassword,
   loading = false,
@@ -48,15 +44,8 @@ const Login1 = ({
   return (
     <div className="flex min-h-screen items-center justify-center p-4 relative z-10">
       <div className="w-full max-w-sm rounded-xl border border-red-950/80 bg-zinc-950/95 px-6 py-8 text-white shadow-2xl shadow-red-950/30 backdrop-blur sm:px-8 sm:py-10">
-        {/* Logo dentro do card - otimizada para carregamento rápido */}
-        <div className="flex justify-center mb-6 h-12">
-          <img
-            src={logo.src}
-            alt={logo.alt}
-            className="h-12 w-auto"
-            loading="eager"
-            decoding="async"
-          />
+        <div className="mb-6 flex justify-center">
+          <BrandLogo layout="stacked" background="dark" className="h-24" />
         </div>
 
         {!isForgotPassword && (

@@ -570,7 +570,7 @@ const Settings = () => {
                     const a = document.createElement('a');
                     a.href = url;
                     const date = new Date().toISOString().split('T')[0];
-                    a.download = `backup-kairoz-${date}.json`;
+                    a.download = `backup-scalecota-${date}.json`;
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);

@@ -391,7 +391,7 @@ export function RedistributeFromCollaboratorPanel({ onConfirm, isPending }: Prop
 
               {destinationMode === "random" && (
                 <p className="px-1 text-xs text-muted-foreground">
-                  O KairoZ escolhe a melhor roleta para cada lead.
+                  O ScaleCota escolhe a melhor roleta para cada lead.
                 </p>
               )}
 

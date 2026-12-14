@@ -1,4 +1,4 @@
-# KairoZ CRM
+# ScaleCota CRM
 
 > CRM online para equipes de vendas gerenciarem leads, tarefas, metas, comissões e integrações.
 

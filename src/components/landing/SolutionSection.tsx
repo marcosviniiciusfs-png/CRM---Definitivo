@@ -48,7 +48,7 @@ const SolutionSection = () => (
         className="text-center mb-16"
       >
         <h2 className="text-3xl md:text-4xl font-bold text-foreground">
-          O que você <span className="text-primary">ganha</span> com o KairoZ
+          O que você <span className="text-primary">ganha</span> com o ScaleCota
         </h2>
       </motion.div>
 

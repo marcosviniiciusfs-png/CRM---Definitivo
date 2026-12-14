@@ -4,7 +4,7 @@
 // assinatura, para o Hurtz CRM validar e importar do lado dele.
 // Mapa completo: hurtz-consorcio/.agents/skills/gerir-hurtz-crm/references/integracao-meta-leads.md
 //
-// Regra: repassa toda pagina que NAO tem integracao no Kairoz (pagina nova do
+// Regra: repassa toda pagina que NAO tem integracao no ScaleCota (pagina nova do
 // Hurtz CRM entra sozinha) e, alem disso, sempre as paginas conhecidas do Hurtz
 // CRM, mesmo que tambem estejam conectadas aqui.
 
@@ -89,7 +89,7 @@ async function relay(rawBody: string, signatureHeader: string, body: any, supaba
   log(`↪️ [FB-WEBHOOK] Relay Hurtz CRM status=${response.status} page_ids=${matched.join(',')}`);
 }
 
-// Nao bloqueia o processamento do Kairoz: falha no Hurtz CRM so gera log aqui.
+// Nao bloqueia o processamento do ScaleCota: falha no Hurtz CRM so gera log aqui.
 export function relayLeadgenToHurtzCrm(rawBody: string, signatureHeader: string | null, body: any, supabase: any): void {
   if (!signatureHeader || relayDisabled()) return;
 

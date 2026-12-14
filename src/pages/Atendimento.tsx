@@ -158,7 +158,7 @@ export default function Atendimento() {
       </section>
 
       <p className="mt-3 px-1 text-xs text-muted-foreground">
-        O tempo corre 24 horas por dia, sem descontar o horário comercial. A mediana é o tempo típico: metade das respostas foi mais rápida que ela. Só entram conversas dos WhatsApps conectados ao KairoZ.
+        O tempo corre 24 horas por dia, sem descontar o horário comercial. A mediana é o tempo típico: metade das respostas foi mais rápida que ela. Só entram conversas dos WhatsApps conectados ao ScaleCota.
       </p>
     </div>
   );

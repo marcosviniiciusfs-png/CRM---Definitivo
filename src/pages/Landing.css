@@ -1,4 +1,4 @@
-/* Kairoz Landing v3 — all keyframes and component styles */
+/* ScaleCota Landing v3 — all keyframes and component styles */
 
 @keyframes landing-glow-pulse{0%,100%{text-shadow:0 0 24px rgba(220,38,38,.9),0 0 48px rgba(220,38,38,.5)}50%{text-shadow:0 0 12px rgba(220,38,38,.6),0 0 24px rgba(220,38,38,.3)}}
 @keyframes landing-slide-up{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:translateY(0)}}
@@ -22,8 +22,6 @@
 .overlay-darken{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.55) 0%,rgba(0,0,0,.15) 40%,rgba(0,0,0,.15) 60%,rgba(0,0,0,.7) 100%);z-index:2;pointer-events:none}
 
 .landing-page nav{position:relative;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:16px 36px;border-bottom:1px solid rgba(220,38,38,.2);background:rgba(0,0,0,.4);backdrop-filter:blur(8px)}
-.nav-logo{font-size:20px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#fff}
-.nav-logo em{color:#dc2626;font-style:normal}
 .nav-links{display:flex;align-items:center;gap:28px}
 .nav-lnk{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.5);cursor:pointer;transition:color .2s;text-decoration:none}
 .nav-lnk:hover{color:#fff}
@@ -115,8 +113,6 @@ section.sec{padding:64px 36px;max-width:1080px;margin:0 auto}
 .cta-sub{font-size:14px;color:rgba(255,255,255,.72);margin-bottom:32px;position:relative}
 
 .landing-page footer{border-top:1px solid rgba(220,38,38,.2);padding:24px 36px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:rgba(0,0,0,.6)}
-.ft-logo{font-size:14px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.72)}
-.ft-logo em{color:#dc2626;font-style:normal}
 .ft-links{display:flex;gap:20px}
 .ft-lnk{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.72);cursor:pointer;text-decoration:none;transition:color .2s}
 .ft-lnk:hover{color:#dc2626}

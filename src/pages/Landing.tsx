@@ -1,14 +1,14 @@
 import { useState, useCallback } from "react";
 import { useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import kairozLogo from "@/assets/kairoz-logo-red.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import Hero from "@/components/ui/animated-shader-hero";
 import "./Landing.css";
 
 /* ---------- FAQ Data ---------- */
 const faqItems = [
-  { q: "O que é o KairoZ?", a: "O KairoZ é um CRM focado em equipes de vendas. Centraliza gestão de leads, funil, metas, comissões e métricas em um único lugar — com integração nativa ao WhatsApp e em breve Instagram Direct." },
-  { q: "Preciso instalar algo?", a: "Não. O KairoZ é 100% online e funciona diretamente pelo navegador, no computador ou celular." },
+  { q: "O que é o ScaleCota?", a: "O ScaleCota é um CRM focado em equipes de vendas. Centraliza gestão de leads, funil, metas, comissões e métricas em um único lugar — com integração nativa ao WhatsApp e em breve Instagram Direct." },
+  { q: "Preciso instalar algo?", a: "Não. O ScaleCota é 100% online e funciona diretamente pelo navegador, no computador ou celular." },
   { q: "Como obtenho acesso?", a: "As contas são criadas e liberadas pelo administrador da sua organização. Se você ainda não recebeu seu acesso, fale com o seu gestor responsável." },
   { q: "O WhatsApp já funciona?", a: "Sim! A integração com WhatsApp via Evolution API está totalmente ativa — receba e responda mensagens, envie áudios e mídias direto pelo chat do CRM." },
   { q: "Como funciona a distribuição de leads?", a: "O sistema de roleta distribui leads automaticamente entre os vendedores, respeitando regras de disponibilidade e capacidade configuradas pelo gestor." },
@@ -33,7 +33,7 @@ const Landing = () => {
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <img src={kairozLogo} alt="KairoZ" className="h-16 animate-pulse" />
+        <BrandLogo layout="stacked" className="h-24 animate-pulse" />
       </div>
     );
   }
@@ -49,7 +49,7 @@ const Landing = () => {
     <div className="landing-page" style={{ background: "#000" }}>
       {/* NAV */}
       <nav>
-        <div className="nav-logo">Kairoz<em>.</em></div>
+        <BrandLogo background="dark" className="h-7" />
         <div className="nav-links">
           <a className="nav-lnk" href="#dores">Problemas</a>
           <a className="nav-lnk" href="#features">Funcionalidades</a>
@@ -255,12 +255,12 @@ const Landing = () => {
 
       {/* FOOTER */}
       <footer>
-        <div className="ft-logo">Kairoz<em>.</em></div>
+        <BrandLogo background="dark" className="h-6" />
         <div className="ft-links">
           <a className="ft-lnk" href="/privacy-policy">Privacidade</a>
           <a className="ft-lnk" href="/terms-of-service">Termos</a>
         </div>
-        <div className="ft-copy">© 2025 KairoZ — todos os direitos reservados</div>
+        <div className="ft-copy">© {new Date().getFullYear()} ScaleCota — todos os direitos reservados</div>
       </footer>
     </div>
   );

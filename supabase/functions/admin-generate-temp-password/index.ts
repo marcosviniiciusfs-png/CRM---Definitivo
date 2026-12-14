@@ -73,7 +73,7 @@ Deno.serve(async (req: Request) => {
 
     // Enviar email via Resend
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
-    const siteUrl = Deno.env.get("SITE_URL") || "https://kairozcrm.com.br";
+    const siteUrl = Deno.env.get("SITE_URL") || "https://www.scalecota.com";
 
     const emailResponse = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
         "Authorization": `Bearer ${resendApiKey}`,
       },
       body: JSON.stringify({
-        from: "CRM Kairoz <noreply@kairozspace.com.br>",
+        from: "ScaleCota CRM <noreply@scalecota.com>",
         to: [userEmail],
         subject: "Senha Temporária - Gerada pelo Administrador",
         html: `

@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { MenuLockToggle } from "@/components/MenuLockToggle";
 import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
-import { useTheme } from "@/contexts/ThemeContext";
 import React, { useState, useEffect, useCallback } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSectionAccess } from "@/hooks/useSectionAccess";
@@ -33,8 +32,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import logoFull from "@/assets/kairoz-logo-full-new.png";
-import logoIcon from "@/assets/kairoz-logo-icon.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 const PLAN_NAMES: { [key: string]: string } = {
   'star': 'Star',
@@ -125,7 +123,6 @@ function AppSidebarComponent() {
 
   // On mobile (Sheet overlay), always treat sidebar as expanded for rendering
   const isOpen = isMobile ? true : open;
-  const { theme } = useTheme();
   const { signOut, user, subscriptionData, isSuperAdmin, roleLoading } = useAuth();
   const permissions = usePermissions();
   const { isConsorcio } = useOrganizationSegment();
@@ -293,25 +290,8 @@ function AppSidebarComponent() {
         className="border-r border-sidebar-border"
       >
         <SidebarContent className="bg-sidebar overflow-y-auto gap-0">
-          <div className={cn("flex h-14 items-center", isOpen ? "px-4" : "justify-center px-2")}>
-            <img
-              src={logoFull}
-              alt="KairoZ"
-              className={cn(
-                "w-auto object-contain",
-                isOpen ? "h-10 block" : "hidden",
-                theme === "dark" ? "brightness-0 invert" : "logo-red-filter"
-              )}
-            />
-            <img
-              src={logoIcon}
-              alt="KairoZ"
-              className={cn(
-                "w-auto object-contain",
-                isOpen ? "hidden" : "h-7 block",
-                theme === "dark" ? "brightness-0 invert" : "logo-red-filter"
-              )}
-            />
+          <div className={cn("flex h-14 shrink-0 items-center", isOpen ? "px-4" : "justify-center px-2")}>
+            <BrandLogo layout={isOpen ? "horizontal" : "symbol"} className={isOpen ? "h-6" : "h-5"} />
           </div>
 
           <div className={cn("pb-2", isOpen ? "px-3" : "px-2")}>

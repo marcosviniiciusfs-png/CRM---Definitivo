@@ -471,7 +471,7 @@ export function TaskLeaderboard({
 
         {/* Bottom Info */}
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground/60 pt-2">
-          <span>© Ranking KairoZ em tempo real</span>
+          <span>© Ranking ScaleCota em tempo real</span>
         </div>
       </div>
 

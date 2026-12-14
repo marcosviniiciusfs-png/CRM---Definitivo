@@ -4,7 +4,7 @@ import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { Shield, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import kairozLogo from "@/assets/kairoz-logo-full-new.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 export default function AdminLogin() {
     const navigate = useNavigate();
@@ -55,7 +55,7 @@ export default function AdminLogin() {
                 <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8 shadow-2xl">
                     {/* Header */}
                     <div className="flex flex-col items-center gap-4 mb-8">
-                        <img src={kairozLogo} alt="Kairoz" className="h-8 brightness-0 invert" />
+                        <BrandLogo background="dark" className="h-8" />
                         <div className="flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-full px-4 py-1.5">
                             <Shield className="w-4 h-4 text-blue-400" />
                             <span className="text-sm font-medium text-gray-300">Painel Administrativo</span>

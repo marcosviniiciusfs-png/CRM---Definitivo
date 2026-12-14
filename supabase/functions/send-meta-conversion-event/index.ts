@@ -160,7 +160,7 @@ serve(async (req) => {
       event_name: event_name,
       event_time: eventTime,
       event_id: eventId,
-      event_source_url: "https://kairozspace.com.br",
+      event_source_url: "https://www.scalecota.com",
       action_source: "website",
       user_data: userData,
       custom_data: {

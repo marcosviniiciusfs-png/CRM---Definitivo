@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
-import kairozLogo from "@/assets/kairoz-logo-red.png";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 const LandingFooter = () => {
   const navigate = useNavigate();
@@ -37,7 +37,7 @@ const LandingFooter = () => {
       {/* Footer */}
       <footer className="py-10 border-t border-border bg-background">
         <div className="container mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-4">
-          <img src={kairozLogo} alt="KairoZ" className="h-7 object-contain" />
+          <BrandLogo className="h-7" />
           <div className="flex gap-6">
             <button onClick={() => navigate("/privacy-policy")} className="text-sm text-muted-foreground hover:text-foreground transition-colors">
               Política de Privacidade
@@ -46,7 +46,7 @@ const LandingFooter = () => {
               Termos de Uso
             </button>
           </div>
-          <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} KairoZ. Todos os direitos reservados.</p>
+          <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} ScaleCota. Todos os direitos reservados.</p>
         </div>
       </footer>
     </>

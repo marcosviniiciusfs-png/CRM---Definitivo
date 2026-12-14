@@ -5,7 +5,6 @@ import { Loader2 } from "lucide-react";
 import { Navigate, useLocation } from "react-router-dom";
 import { StarsBackground } from "@/components/ui/stars-background";
 import { Login1 } from "@/components/ui/login-1";
-import kairozLogo from "@/assets/kairoz-logo-red.png";
 
 const Auth = () => {
   const { signIn, resetPassword, user, loading: authLoading } = useAuth();
@@ -99,10 +98,6 @@ const Auth = () => {
   return (
     <StarsBackground className="min-h-screen" speed={30} factor={0.08} starColor="#E02A32">
       <Login1
-        logo={{
-          src: kairozLogo,
-          alt: "KairoZ",
-        }}
         onLogin={handleLogin}
         onForgotPassword={handleForgotPassword}
         loading={loading}

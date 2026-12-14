@@ -3,12 +3,12 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 
 const faqs = [
   {
-    q: "O que é o KairoZ?",
-    a: "O KairoZ é uma plataforma de CRM (Gestão de Relacionamento com o Cliente) focada em equipes de vendas. Ele centraliza a gestão de leads, funil de vendas, metas, comissões e métricas em um único lugar.",
+    q: "O que é o ScaleCota?",
+    a: "O ScaleCota é uma plataforma de CRM (Gestão de Relacionamento com o Cliente) focada em equipes de vendas. Ele centraliza a gestão de leads, funil de vendas, metas, comissões e métricas em um único lugar.",
   },
   {
     q: "Preciso instalar algo?",
-    a: "Não! O KairoZ é 100% online. Basta criar sua conta e começar a usar diretamente pelo navegador, no computador ou celular.",
+    a: "Não! O ScaleCota é 100% online. Basta criar sua conta e começar a usar diretamente pelo navegador, no computador ou celular.",
   },
   {
     q: "Posso testar antes de assinar?",
